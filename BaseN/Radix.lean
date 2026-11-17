@@ -109,6 +109,7 @@ def digitVal (radix : Nat) (b : UInt8) : Option Nat :=
      else if inWin 48 57 c then some (c - 48 + 52)
      else if c = 43 then some 62
      else if c = 47 then some 63 else none)
+  else if radix = 128 then some (c % 128)
   else none
 
 /-- `digitVal`'s `if`-chain, restated as one equation so proofs can `rw` it and then
@@ -131,7 +132,31 @@ theorem digitVal_eq (r : Nat) (b : UInt8) : digitVal r b =
         else if inWin 48 57 c then some (c - 48 + 52)
         else if c = 43 then some 62
         else if c = 47 then some 63 else none)
+     else if r = 128 then some (c % 128)
      else none) := rfl
+
+/-- **The 128 arm, as its own equation.** Radix 128's alphabet is **total over
+bytes**: every byte is a digit and its value is the byte's low seven bits.
+
+That totality is not an arbitrary choice — it is what the varint run needs. A run's
+members are precisely the **high-bit-set** bytes `0x80`–`0xFF`, so a `c < 128` arm
+would reject the very bytes the run is made of. The `% 128` arm and the run agree.
+
+There is deliberately **no `digitVal_byteOfDigit_128`**: `byteOfDigitNat`'s fallback is
+`48 + d`, so at 128 it emits ASCII rather than a 7-bit group, and a positional
+round-trip is unprovable. A total alphabet with no emitter is coherent for a run
+(whose digits are chosen by the data) and incoherent for a positional radix. -/
+theorem digitVal_128 (c : UInt8) : digitVal 128 c = some (c.toNat % 128) := by
+  rw [digitVal_eq]
+  dsimp only
+  rw [ite_eq_right (by decide : ¬ ((128 : Nat) = 2)),
+      ite_eq_right (by decide : ¬ ((128 : Nat) = 4)),
+      ite_eq_right (by decide : ¬ ((128 : Nat) = 8)),
+      ite_eq_right (by decide : ¬ ((128 : Nat) = 10)),
+      ite_eq_right (by decide : ¬ ((128 : Nat) = 16)),
+      ite_eq_right (by decide : ¬ ((128 : Nat) = 32)),
+      ite_eq_right (by decide : ¬ ((128 : Nat) = 64)),
+      ite_eq_left (by decide : ((128 : Nat) = 128))]
 
 /-- `inWin` is exactly the interval. -/
 theorem inWin_iff {lo hi c : Nat} : inWin lo hi c = true ↔ lo ≤ c ∧ c ≤ hi :=
@@ -533,6 +558,66 @@ inductive IsRadix : Nat → Prop
 theorem isRadix_ge2 {r : Nat} (h : IsRadix r) : 2 ≤ r := by cases h <;> omega
 
 theorem isRadix_le64 {r : Nat} (h : IsRadix r) : r ≤ 64 := by cases h <;> omega
+
+/-! ## `ServesDigits` — the alphabet claim alone
+
+`IsRadix` carries **two** meanings at once: the alphabet claim ("`digitVal` knows
+this radix's alphabet") and a positional claim ("the alphabet has a fixed width, so
+`byteOfDigit` round-trips through it"). The four exhaustive matches on `IsRadix`
+(`Radix.lean:540`, `RadixCodec.lean:214`, `:536`, `:943`) and the six uses of
+`isRadix_le64` are all proofs of the **second**.
+
+Radix 128 is alphabet-served and **not** positional: its alphabet is total over
+bytes (every byte is a digit; the value is its low seven bits), it has no emitter
+of its own, and no fixed width — a varint's width is set by its terminator, not by
+its radix. `ServesDigits` states the first claim alone, so the layer can serve such
+a radix without the type pretending it is one of the seven `RFC 4648` bases.
+
+`IsRadix` is therefore **untouched**: seven constructors, and every positional
+lemma keeps its signature. `ServesDigits` implies nothing about `IsRadix` — see
+`not_isRadix_128` below, which is what stops the widening from being a coercion. -/
+
+/-- `ServesDigits r` — `digitVal` recognises an alphabet at radix `r`. Strictly
+weaker than `IsRadix r`: it says nothing about positional structure, so a radix that
+joins it need not have an emitter, a fixed width, or a `numeralIso`.
+
+A radix is added to this inductive **only** when `digitVal` has an arm for it. It is
+not "any radix we might support". -/
+inductive ServesDigits : Nat → Prop
+  /-- Every positional radix is digit-served — the implication, as a constructor so
+  that `cases` can cross it without a named lemma at each call site. -/
+  | ofRadix : IsRadix r → ServesDigits r
+  /-- Radix 128: total over bytes, non-positional. See the section docstring. -/
+  | b128 : ServesDigits 128
+
+/-- Every digit-served radix is at least 2. -/
+theorem servesDigits_ge2 {r : Nat} (h : ServesDigits r) : 2 ≤ r := by
+  cases h with
+  | ofRadix hr => exact isRadix_ge2 hr
+  | b128 => omega
+
+/-- The digit-served set is exactly `{2, 4, 8, 10, 16, 32, 64, 128}` — so a proof can
+discharge "is this 128?" without unfolding the inductive. -/
+theorem servesDigits_value {r : Nat} (h : ServesDigits r) :
+    r = 2 ∨ r = 4 ∨ r = 8 ∨ r = 10 ∨ r = 16 ∨ r = 32 ∨ r = 64 ∨ r = 128 := by
+  cases h with
+  | ofRadix hr => cases hr <;> simp
+  | b128 => simp
+
+/-- **`ServesDigits` is not substitutable for `IsRadix`.** Radix 128 is digit-served
+and positional-`IsRadix`-silent, so no theorem of the shape `ServesDigits r →
+IsRadix r` can exist. This is the refutation that type does the rest of the work
+from — there is deliberately no coercion, and adding one would make every positional
+proof claimable at 128. -/
+theorem not_isRadix_128 : ¬ IsRadix 128 := by
+  intro h
+  have h64 : (128 : Nat) ≤ 64 := isRadix_le64 h
+  omega
+
+/-- `ServesDigits 128` is inhabited by its own constructor, so the previous theorem
+is not vacuous by absence: 128 really is digit-served while really not being a
+positional radix. -/
+theorem servesDigits_b128 : ServesDigits 128 := ServesDigits.b128
 
 /-- `digitVal` at an in-range digit of an alphabet this layer serves. -/
 theorem digitVal_byteOfDigit {r : Nat} (hr : IsRadix r) (d : Nat) (hd : d < r) :
