@@ -58,3 +58,4 @@ import BaseN.Radix
 import BaseN.RadixAlphabets
 import BaseN.RadixCodec
 import BaseN.RadixTie
+import BaseN.Varint
