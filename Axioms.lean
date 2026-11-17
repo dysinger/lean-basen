@@ -42,12 +42,12 @@ So every number below is now checked against the environment by `headerNumbers`,
 three separate claims: the pin total, its `BaseN`/`Codec` split, and the footprint
 distribution's three-way split. If this paragraph drifts, the build names the figure.
 
-The file carries **649 pins**: **646** are `BaseN.*` laws and **3** are `Codec.*`
+The file carries **673 pins**: **670** are `BaseN.*` laws and **3** are `Codec.*`
 (`roundtrip`, `bidir`, `decode_spec`) — the *dependency's* laws, pinned for discipline
 and outside this repo's own universe. `publicTheorems` walks only `BaseN`, so the
-gate's own universe is **698 = 646 + 52 allowlisted**. The 646 `BaseN` pinned
-footprints are 527 `[propext, Quot.sound]`, 79 `[propext]`-only and 40 axiom-free
-(527 + 79 + 40 = 646), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
+gate's own universe is **724 = 670 + 54 allowlisted**. The 670 `BaseN` pinned
+footprints are 540 `[propext, Quot.sound]`, 85 `[propext]`-only and 45 axiom-free
+(540 + 85 + 45 = 670), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
 `Classical.choice` appears nowhere.
 
 The 22 theorems added by §4 are the base32 §3.5 family: the 2/3/4-byte pad-bit
@@ -59,7 +59,11 @@ four non-canonical tail shapes had neither.
 
 Adding a law therefore means adding its gate: the count above is checkable with
 `grep -c '^#print axioms' Axioms.lean` against a `grep` of the modules'
-`^theorem` lines, and a mismatch means a law landed un-gated. -/
+`^theorem` lines, and a mismatch means a law landed un-gated. It is **676** today,
+against **670** `gatedNames` entries — the six extra are the compiler-emitted
+`eq_def` theorems for `digitTail`, `isDigits`, `strip`, `varintRun` and `natGroups`,
+which need a block for the *footprint* and an allowlist entry for the *partition*,
+so neither registry substitutes for the other. -/
 
 /-- info: 'Codec.roundtrip' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
@@ -1589,21 +1593,21 @@ What the partition guarantees is that no public theorem can be covered by
 **silence** — the failure mode that was actually present — and that the allowlist
 cannot smuggle a law out of the gate. Do not read a green build as soundness.
 
-### The universe, as measured (2026-11-05)
+### The universe, as measured (2026-11-17)
 
 `publicTheorems` walks `Environment.constants` and keeps every `thmInfo` constant in
 the `BaseN` namespace:
 
 | side | count |
 | --- | --- |
-| public theorems in the `BaseN` namespace | **698** |
-| pinned by a `#guard_msgs` above (`gatedNames`) | **646** |
-| allowlisted (`generatedAuxAllowlist`) | **52** |
+| public theorems in the `BaseN` namespace | **724** |
+| pinned by a `#guard_msgs` above (`gatedNames`) | **670** |
+| allowlisted (`generatedAuxAllowlist`) | **54** |
 | un-gated and unlisted | **0** |
 
-698 = 646 + 52, with no third route. Of the 52 allowlisted, **40** are the ones the
+724 = 670 + 54, with no third route. Of the 54 allowlisted, **45** are the ones the
 suffix classifier drops (`*.inj` ×9, `*.injEq` ×9, `*.sizeOf_spec` ×11, `*.eq_def`
-×8) and **9** are the hand-reviewed ones that the classifier does *not* match
+×16) and **9** are the hand-reviewed ones that the classifier does *not* match
 (`brecOn.eq` ×2, `*.go` ×6, `Run.step`) — the `*.go` helpers are the trap, since
 `.go` is not in the suffix list, so they land on the kept side and only `partition`
 catches them.
@@ -1620,12 +1624,12 @@ is how this package carried eight dead public `Run` values (`bitRun`, `quartetRu
 
 | side | count |
 | --- | --- |
-| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **156** |
-| named by a gated theorem's type — *mentioned* | **140** |
+| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **164** |
+| named by a gated theorem's type — *mentioned* | **148** |
 | `definitionSurfaceAllowlist` | **16** |
 | silent | **0** |
 
-156 = 140 + 16. The middle row is a **mention proxy**: it says no public definition
+164 = 148 + 16. The middle row is a **mention proxy**: it says no public definition
 is covered by *silence*, not that it has a characterised law, and it can be satisfied
 vacuously. The **16** allowlisted, decomposed by cause (counted from the list, not
 recalled):
@@ -1654,8 +1658,8 @@ law obligation, and §3.2's ties already constrain these blocks where it counts.
 
 The 3 `Codec.*` pins (roundtrip/bidir/decode_spec) are the dependency's laws and lie
 *outside* this namespace — pinned for discipline, not partitioned, which is why
-`grep -c '^#print axioms'` reports **652** against `gatedNames`' **646** — the three
-`RadixCodec` `eq_def` blocks measure footprints of names `gatedNames` cannot hold.
+`grep -c '^#print axioms'` reports **676** against `gatedNames`' **670** — the six
+`RadixCodec`/`Varint` `eq_def` blocks measure footprints of names `gatedNames` cannot hold.
 
 **Both figures in that sentence are asserted** (R7-06, `codec-audit-round-six` §2.2).
 It previously said "440 against 437", and asserting only one of the pair had left
@@ -1762,7 +1766,7 @@ def isDerivedDefName (n : Name) : Bool := Id.run do
 
 def derivedDefAllowlist : Array Name := #[
   -- Every public `BaseN` `def` the name classifier drops, listed **by name with its
-  -- reason**. All 42 are the companions Lean emits for the inductive types this
+  -- reason**. All are the companions Lean emits for the inductive types this
   -- package declares (`B32`, `B64`, `Run`): recursors, `noConfusion`/`noConfusionType`,
   -- `elim`, `ctorIdx`, `ctorElim`, `below`, `brecOn`, and the per-constructor
   -- `elim`/`noConfusion` they spawn. None is authorial surface.
@@ -1771,6 +1775,11 @@ def derivedDefAllowlist : Array Name := #[
   -- authorial surface, so they are listed here for the same reason as the rest.
   `BaseN.Radix.IsRadix.casesOn,
   `BaseN.Radix.IsRadix.recOn,
+  -- `basen-varint-radix` adds the second predicate: `ServesDigits`, the alphabet claim
+  -- alone (the seven positional radices plus 128). Its eliminators are Lean's, not
+  -- authorial surface, listed here for the same reason as `IsRadix`'s.
+  `BaseN.Radix.ServesDigits.casesOn,
+  `BaseN.Radix.ServesDigits.recOn,
   `BaseN.Base32.B32.below,
   `BaseN.Base32.B32.brecOn,
   `BaseN.Base32.B32.casesOn,
@@ -2047,7 +2056,17 @@ def generatedAuxAllowlist : Array Name := #[
 -- in `isGeneratedAux`'s suffix list. Two registries, two jobs.
   `BaseN.RadixCodec.digitTail.eq_def,
   `BaseN.RadixCodec.isDigits.eq_def,
-  `BaseN.RadixCodec.strip.eq_def
+  `BaseN.RadixCodec.strip.eq_def,
+
+-- **`*.eq_def` (×2)** — `basen-varint-radix`'s recursion equations. `varintRun` is a
+-- `match`-on-the-list `def` and `natGroups` a well-founded recursive `def`; Lean derives
+-- an `eq_def` for each, and `varintRun_emit`, `shiftFold_natGroups` and
+-- `varintValue_varintEncode` cite those equations by name. Same shape as
+-- `digitTail.eq_def` above, and like those three they need **both** a `#guard_msgs`
+-- block (the *footprint*) and this entry (the *partition*) — `eq_def` is not in
+-- `isGeneratedAux`'s suffix list, so the block alone leaves them unpartitioned.
+  `BaseN.Varint.varintRun.eq_def,
+  `BaseN.Varint.natGroups.eq_def
 ]
 
 
@@ -2825,12 +2844,134 @@ section grows in even steps. The base-2 pair below is the template. -/
 /-- info: 'BaseN.RadixTie.radixInstances_radices' does not depend on any axioms -/
 #guard_msgs in
 #print axioms BaseN.RadixTie.radixInstances_radices
+
+/-! ## `BaseN.Varint` and the digits-served split — a terminator-delimited numeral
+
+`basen-varint-radix`. Two things are pinned here.
+
+**`ServesDigits` vs `IsRadix`.** `IsRadix` now means "positional radix" only; the
+alphabet claim moved to `ServesDigits`, which admits radix 128 (total over bytes, no
+emitter, no fixed width) without pretending it is an RFC 4648 base. `not_isRadix_128`
+is the refutation that keeps the two predicates from being interchangeable — there is
+deliberately no coercion, and adding one would let every positional proof be claimed at
+128.
+
+**`BaseN.Varint`.** Varint is a **run**, not an eighth radix: a maximal high-bit-set
+prefix plus a terminator, folded least-significant-group first. The laws are the run
+split and its reassembly (to a *prefix*, not the whole input — a numeral does not own
+the byte string after its terminator), the fold and its range bound, the rejection law,
+the encoder, and the roundtrip `varintValue (varintEncode n) = some n`.
+
+`varintValue_ne_toNat_128` is the load-bearing one: on `[0x80, 0x80, 0x01]` the
+shift-fold gives `16384` and the positional `toNat 128` gives `1`. The two folds agree
+at every palindromic group list, so this is the first witness that tells them apart, and
+without it a later "simplification" would collapse the fold into the positional one and
+still pass every all-equal-group test.
+-/
+
+/-- info: 'BaseN.Radix.digitVal_128' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Radix.digitVal_128
+/-- info: 'BaseN.Radix.not_isRadix_128' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Radix.not_isRadix_128
+/-- info: 'BaseN.Radix.servesDigits_b128' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Radix.servesDigits_b128
+/-- info: 'BaseN.Radix.servesDigits_ge2' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Radix.servesDigits_ge2
+/-- info: 'BaseN.Radix.servesDigits_value' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.Radix.servesDigits_value
+/-- info: 'BaseN.Varint.clear_emit_last' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.clear_emit_last
+/-- info: 'BaseN.Varint.emit_cons_cons' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.Varint.emit_cons_cons
+/-- info: 'BaseN.Varint.group_emit_last' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.group_emit_last
+/-- info: 'BaseN.Varint.group_emit_snoc_high' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.group_emit_snoc_high
+/-- info: 'BaseN.Varint.high_emit_snoc' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.high_emit_snoc
+/-- info: 'BaseN.Varint.natGroups_lt' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.natGroups_lt
+/-- info: 'BaseN.Varint.natGroups_ne_nil' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.natGroups_ne_nil
+/-- info: 'BaseN.Varint.shiftFold_cons' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Varint.shiftFold_cons
+/-- info: 'BaseN.Varint.shiftFold_lt' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.shiftFold_lt
+/-- info: 'BaseN.Varint.shiftFold_natGroups' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.shiftFold_natGroups
+/-- info: 'BaseN.Varint.shiftFold_singleton' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.shiftFold_singleton
+/-- info: 'BaseN.Varint.varintRun_emit' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintRun_emit
+/-- info: 'BaseN.Varint.varintRun_member_high' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintRun_member_high
+/-- info: 'BaseN.Varint.varintRun_none_of_all_high' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintRun_none_of_all_high
+/-- info: 'BaseN.Varint.varintRun_reassemble' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintRun_reassemble
+/-- info: 'BaseN.Varint.varintRun_term_clear' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintRun_term_clear
+/-- info: 'BaseN.Varint.varintValue_ne_toNat_128' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintValue_ne_toNat_128
+/-- info: 'BaseN.Varint.varintValue_no_terminator' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintValue_no_terminator
+/-- info: 'BaseN.Varint.varintValue_varintEncode' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintValue_varintEncode
+
 -- BEGIN PINNED gatedNames
 /-- The `BaseN.*` names this file pins a `#guard_msgs` block for. Kept in lockstep
 with the blocks above by the `coverage` check, which fails on any drift. Written
 from the `#print axioms` lines, so it is a record of what is gated rather than a
 second list to maintain by hand. -/
 def gatedNames : List Lean.Name := [
+  `BaseN.Radix.digitVal_128,
+  `BaseN.Radix.not_isRadix_128,
+  `BaseN.Radix.servesDigits_b128,
+  `BaseN.Radix.servesDigits_ge2,
+  `BaseN.Radix.servesDigits_value,
+  `BaseN.Varint.clear_emit_last,
+  `BaseN.Varint.emit_cons_cons,
+  `BaseN.Varint.group_emit_last,
+  `BaseN.Varint.group_emit_snoc_high,
+  `BaseN.Varint.high_emit_snoc,
+  `BaseN.Varint.natGroups_lt,
+  `BaseN.Varint.natGroups_ne_nil,
+  `BaseN.Varint.shiftFold_cons,
+  `BaseN.Varint.shiftFold_lt,
+  `BaseN.Varint.shiftFold_natGroups,
+  `BaseN.Varint.shiftFold_singleton,
+  `BaseN.Varint.varintRun_emit,
+  `BaseN.Varint.varintRun_member_high,
+  `BaseN.Varint.varintRun_none_of_all_high,
+  `BaseN.Varint.varintRun_reassemble,
+  `BaseN.Varint.varintRun_term_clear,
+  `BaseN.Varint.varintValue_ne_toNat_128,
+  `BaseN.Varint.varintValue_no_terminator,
+  `BaseN.Varint.varintValue_varintEncode,
   `BaseN.Base32.decodeB32Fold_lowercase_eq,
   `BaseN.Base32.decodeB32Fold_of_fixed,
   `BaseN.Base32.strict_rejects_lowercase,
@@ -3708,9 +3849,9 @@ run_cmd do
   let gated := BaseNAxioms.gatedNames.length
   let allow := BaseNAxioms.generatedAuxAllowlist.size
   -- Keep these in lockstep with the "universe, as measured" table above.
-  let expectedPub := 698
-  let expectedGated := 646
-  let expectedAllow := 52
+  let expectedPub := 724
+  let expectedGated := 670
+  let expectedAllow := 54
   let mut bad : Array String := #[]
   if pub.size != expectedPub then
     bad := bad.push s!"public theorems: table says {expectedPub}, environment has {pub.size}"
@@ -3778,8 +3919,8 @@ run_cmd do
   -- The sentence names two counts and states a relation; asserting only the sum
   -- leaves both free to drift together while the prose goes stale, which is exactly
   -- what happened (`440 against 437` vs a truth of `443 / 440`).
-  let statedPrintBlockCount := 652
-  let statedGatedNamesCount := 646
+  let statedPrintBlockCount := 676
+  let statedGatedNamesCount := 670
   let gateSrc ← IO.FS.readFile "Axioms.lean"
   -- The prose's "443 `#print axioms` blocks" means the *code* blocks: the ones
   -- starting at column 0. A plain substring count also picks up every mention of
@@ -3811,9 +3952,9 @@ run_cmd do
   -- The `Codec.*` pins are inside `distPS` because `collectAxioms` is what counts
   -- them; `gatedNames` does not contain them, so no subtraction is needed — this is
   -- measured, not assumed: a mismatch below prints all four.
-  let statedDistPS := 527
-  let statedDistP := 79
-  let statedDistZ := 40
+  let statedDistPS := 540
+  let statedDistP := 85
+  let statedDistZ := 45
   if distPS != statedDistPS then
     bad := bad.push s!"distribution says {statedDistPS} [propext, Quot.sound], measured {distPS}"
   if distP != statedDistP then
@@ -3860,8 +4001,8 @@ run_cmd do
   let mentionedCount := defs.size - BaseNAxioms.definitionSurfaceAllowlist.size
   logInfo m!"basen axiom gate: {defs.size} public definitions covered, {mentionedCount} mentioned and {BaseNAxioms.definitionSurfaceAllowlist.size} allowlisted (mention proxy)"
   -- Asserted, like the theorem table: a stale def count is a build failure.
-  let expectedDefs := 156
-  let expectedMentioned := 140
+  let expectedDefs := 164
+  let expectedMentioned := 148
   let expectedDefAllow := 16
   let mut bad : Array String := #[]
   if defs.size != expectedDefs then
