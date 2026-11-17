@@ -7,6 +7,73 @@ the OpenSpec ledger in the sibling `lean-codec` repo
 (`openspec/changes/lean-basen/`) records the task-level detail, and `AGENTS.md`
 records the conventions.
 
+## 2026-11-17 — `ServesDigits` split, radix 128, and varint as a run
+
+`basen-radix`'s §7.1 named varint as "enabled by this layer but not delivered", and
+said why: "_once `ofNat`/`toNat` exist, varint is radix 128 with a continuation bit_".
+The second half of that sentence was wrong, and measurably so — `digitVal 128 0x30` was
+`none` for **all 256 bytes**, because `digitVal` is a seven-arm dispatch chain ending in
+`else none`. "Varint is radix 128" was not something the layer could express.
+
+**`IsRadix` was carrying two meanings.** "`digitVal` knows this radix's alphabet" and
+"this radix is positional — fixed width, an emitter that round-trips" are different
+claims, and the four exhaustive matches on `IsRadix` plus its six uses of
+`isRadix_le64` are all proofs of the **second**. `isRadix_le64` is false at 128, so
+widening it would have forced four correct positional proofs to acquire four arms that
+are either vacuous or false.
+
+**The split is additive.** `IsRadix` keeps seven constructors and every positional
+lemma keeps its signature; the alphabet claim moves to a new closed inductive:
+
+```lean
+inductive ServesDigits : Nat → Prop
+  | ofRadix : IsRadix r → ServesDigits r
+  | b128    : ServesDigits 128
+```
+
+`not_isRadix_128` states the refutation that keeps them from being interchangeable —
+there is deliberately **no coercion**, because one would let every positional proof be
+claimed at 128. `digitVal` gains one arm (`else if radix = 128 then some (c % 128)`),
+**total over bytes**: radix 128's "alphabet" is every byte, its value the low seven
+bits. A `c < 128` alphabet would have rejected the very bytes a varint is made of.
+
+There is **no `digitVal_byteOfDigit_128`**: `byteOfDigitNat`'s fallback is `48 + d`, so
+at 128 it emits ASCII rather than a 7-bit group and a positional round-trip is
+unprovable. A total alphabet with no emitter is coherent for a **run** (whose digits are
+chosen by the data) and incoherent for a positional radix — which is exactly the
+distinction the split draws.
+
+**Varint is a run, not an eighth radix.** `BaseN/Varint.lean` is new: a maximal
+high-bit-set run plus a terminator, folded least-significant-group first. It is **not**
+`toNat 128`, and the difference is not cosmetic:
+
+| vector             | groups      | shift-fold | `toNat 128` |
+| ------------------ | ----------- | ---------: | ----------: |
+| `[0x01]`           | `[1]`       |          1 |           1 |
+| `[0x81, 0x01]`     | `[1, 1]`    |        129 |         129 |
+| `[0x81,0x81,0x01]` | `[1, 1, 1]` |      16513 |       16513 |
+| `[0x80,0x80,0x01]` | `[0, 0, 1]` |  **16384** |       **1** |
+
+The folds agree at every **palindromic** group list — which includes every all-equal one
+— so the obvious test vectors prove an equality that is not there.
+`varintValue_ne_toNat_128` pins the one that separates them, and **`numeralIso 128` is
+deliberately not built**: it would be a bijection onto the wrong object, since a
+varint's length encodes a continuation structure rather than a digit count.
+
+`varintRun_reassemble` is stated over a **prefix**, not the whole input: a numeral does
+not own the bytes after its terminator, and claiming it did would be false on every
+input with trailing data.
+
+**The live spec's requirement 7 is repaired in the same change.** `basen-uppercase-prepass`
+had an `ADDED`-only delta and so left it asserting the withdrawn RFC obligation as
+`SHALL` and citing five deleted declarations. It now states the `MAY`, keeps the
+roundtrip obligation, and cites only names that exist.
+
+**Gate:** `698 = 646 + 52` at 29 jobs → **`724 = 670 + 54` at 30 jobs**; defs
+`156 = 140 + 16` → **`164 = 148 + 16`**. The job count rising is the check that the new
+module is compiled at all. All 24 new laws are `[propext, Quot.sound]`-only, five report
+no axioms, and `Classical.choice` appears nowhere.
+
 ## 2026-11-15 — case folding is one pre-pass, not a tier
 
 `Base16` carried a **24-theorem case-folding tier** — 27% of the file — so that `6f` and

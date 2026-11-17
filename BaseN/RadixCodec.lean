@@ -764,7 +764,17 @@ input of blanks only.
 The all-zero case is the delicate one: `"000"` and `"  0"` are spellings of zero and
 must reach `ofNat b 0`, while `""` and `"   "` are not spellings of anything. The test
 is `strip` being empty (so every remaining byte was a blank or a zero digit) **and** at
-least one byte having survived (so a digit was actually written). -/
+least one byte having survived (so a digit was actually written).
+
+**`b` is a bare `Nat`, so radix 128 is NOT type-excluded here** (`basen-varint-radix`
+§9.1, design D2's scope note). The `ServesDigits`/`IsRadix` split guards `numeralIso`
+and the positional laws, but this normaliser and the notions it rests on — `isBlank`, a
+byte equal to ASCII 32; `isZeroDigit`, a byte equal to `byteOfDigit b 0` — are properties
+of an **ASCII window that radix 128 does not have**: 128's alphabet is total over bytes,
+so "blank" and "zero digit" are not excluded from it and no false theorem would fire.
+The constraint is therefore the code's discipline, not the type's: **no call site may
+pass 128.** Varint does not — it lives in `BaseN.Varint` and goes nowhere near this
+module, reading its own run through `group` (= `digitVal 128`) alone. -/
 def trimFor (b : Nat) (ds : List UInt8) : Option (List UInt8) :=
   let t := strip b ds
   if t = [] then
@@ -1900,7 +1910,10 @@ The fallback is **not** the input: `[]` is a fixed point of `ds |>.getD ds`, and
 `toNat b [] = some 0` makes `[]` a left value the fold reads while `ofNat b 0 = "0"`,
 so the `Iso` law's `←` would demand `[] = "0"`. Mapping every rejected spelling to the
 zero numeral instead keeps every fixed point a **numeral**, which is what makes
-`fixed_eq_ofNat` total. -/
+`fixed_eq_ofNat` total.
+
+Takes the same bare `Nat` radix as `trimFor` and carries the same discipline: **do not
+pass 128.** See `trimFor`'s docstring for why the type does not stop it. -/
 def normF (b : Nat) (ds : List UInt8) : List UInt8 := (trimFor b ds).getD (ofNat b 0)
 
 @[simp] theorem normF_def (b : Nat) (ds : List UInt8) :
