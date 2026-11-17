@@ -71,8 +71,18 @@ rejection law (no terminator ⇒ `none`), the encoder, the roundtrip
 `toNat 128`. Not established, deliberately:
 
   * any canonicity law about *which* byte strings decode to a value — a non-minimal
-    encoding such as `[0x81, 0x01]` for `1` is accepted, which is LEB128's own reading
-    and a property of the format rather than of this layer;
+    encoding such as `[0x81, 0x00]` for `1` is accepted (`varintValue [0x81, 0x00] =
+    some 1` while `varintEncode 1 = [0x01]`), which is LEB128's own reading and a
+    property of the format rather than of this layer. **A draft of this bullet said
+    `[0x81, 0x01]`, which is `129` and minimal for it** — the same splice of a byte list
+    and a group list that the table above exists to prevent, in the paragraph that
+    declares what this module does not claim, and nothing reads prose (§11.1);
+  * **a width**: `varintValue` returns an unbounded `Nat`, so every well-terminated input
+    decodes at any length — `[0xFF,0xFF,0xFF,0xFF,0x1F]` is `some 8589934591` and a ten-byte
+    run is `some (2^70-1)`. There is no overflow case and no `UInt32` analogue. `fstar-codec`
+    bounds differently at each of its two layers (pure: encodes `[0, 2^35)`, decodes
+    unbounded; C: rejects at `2^32` with `EC_Overflow`), so there is no single behaviour to
+    copy — this layer states that it has none rather than inheriting one silently (§11.2);
   * any law about **what follows** a numeral. `varintValue` decodes the **first** numeral
     and does not inspect the rest, so `[0x81,0x01,0x82,0x02]` gives `some 129` (the second
     numeral is dropped) and `[0x05,0x80,0x80]` gives `some 5` (a truncated continuation
@@ -90,7 +100,24 @@ open BaseN.Radix
 
 /-! ## The 7-bit group of a byte, and the continuation flag -/
 
+/-- `group c` — the seven-bit group a byte contributes to a varint. The high bit is the
+continuation flag, so it is masked off. This is the mask `fstar-codec`'s decoders write as
+`b % 128`; neither package uses a shift, and on a small constant they are the same
+instruction. -/
 def group (c : UInt8) : Nat := c.toNat % 128
+
+/-- `group` is exactly `digitVal 128` — the run's members are readable digits at the
+digit-served radix, which is the composition this module rests on. -/
+theorem group_eq_digitVal (c : UInt8) : some (group c) = digitVal 128 c := by
+  unfold group
+  exact (digitVal_128 c).symm
+
+/-- The group of a byte is below 128, so `shiftFold`'s range bound applies to any run. -/
+theorem group_lt (c : UInt8) : group c < 128 := by
+  unfold group
+  exact Nat.mod_lt _ (by omega)
+
+/-- `highBitSet c` — `c` is a continuation byte: its value is at least `0x80`. -/
 def highBitSet (c : UInt8) : Bool := decide (128 ≤ c.toNat)
 def emit (gs : List Nat) : List UInt8 :=
   match gs with
@@ -437,5 +464,60 @@ theorem varintValue_ne_toNat_128 :
   rw [show varintValue [0x80, 0x80, 0x01] = some 16384 from by decide]
   rw [show toNat 128 [0x80, 0x80, 0x01] = some 1 from by decide]
   simp
+
+/-! ## The width contract, stated as theorems
+
+`varintValue` returns an **unbounded** `Nat`: there is no overflow case, because the
+return type cannot overflow. That is not the absence of a contract — it is a contract
+stated at the wrong place, so the section above declares it in prose and this section
+states it in theorems, which is where a contract belongs.
+
+The composition a fixed-width consumer needs is: *if the run's member count is bounded,
+the value is bounded.* `varintValue_lt` gives it, and `varintWidth` is the module's only
+statement of a width — a `Nat` bound the caller chooses, not one this layer assumes. A
+caller targeting a `UInt32` wire format instantiates it at `k = 5` and must discharge the
+member-count hypothesis itself, because *this layer does not check it*: running a vat's
+worth of high-bit-set bytes is a well-terminated numeral here, and rejecting it is the
+wire format's job. `fstar-codec` splits the same question across two layers (pure encodes
+`[0, 2^35)`, C rejects at `2^32`); this package has one layer, so it states the bound and
+the hypothesis separately and lets the caller join them. -/
+
+/-- **The value is bounded by the member count.** A run of `k + 1` bytes (members plus
+terminator) decodes below `128 ^ (k + 1)`, which is the width contract a fixed-size
+consumer needs — stated as a function of the input's length, not assumed. -/
+theorem varintValue_lt {bs : List UInt8} {ms : List UInt8} {t : UInt8} {k : Nat}
+    (h : varintRun bs = some (ms, t)) (hk : ms.length = k) :
+    ∃ v, varintValue bs = some v ∧ v < 128 ^ (k + 1) := by
+  refine ⟨shiftFold ((ms ++ [t]).map group), ?_, ?_⟩
+  · unfold varintValue; rw [h]
+  · have hall : ∀ g ∈ (ms ++ [t]).map group, g < 128 := by
+      intro g hg
+      rw [List.mem_map] at hg
+      obtain ⟨c, -, rfl⟩ := hg
+      exact group_lt c
+    have hlen : ((ms ++ [t]).map group).length = k + 1 := by
+      rw [List.length_map, List.length_append, hk]
+      rfl
+    have := shiftFold_lt ((ms ++ [t]).map group) hall
+    rw [hlen] at this
+    exact this
+
+/-- **The consumed length is computable and it is `ms.length + 1`.** `fstar-codec`'s
+decoder returns `out_pos` directly; this one returns the members, from which the count is
+`length + 1`. Stating it as a theorem is what makes the value a cursor advance rather than
+a fact about a prefix — and it is the fact `varintRun_reassemble` states only
+existentially (`∃ rest`). -/
+theorem varintRun_consumed {bs : List UInt8} {ms : List UInt8} {t : UInt8}
+    (h : varintRun bs = some (ms, t)) :
+    ∃ rest, bs = ms ++ t :: rest ∧ ms.length + 1 + rest.length = bs.length := by
+  obtain ⟨rest, hrest⟩ := varintRun_reassemble bs ms t h
+  refine ⟨rest, hrest, ?_⟩
+  rw [hrest, List.length_append, List.length_cons]
+  omega
+
+/-- **A consumed run is non-empty.** At least the terminator is consumed, so a cursor
+always advances — the property a stream loop would need to terminate. -/
+theorem varintRun_consumed_pos {bs : List UInt8} {ms : List UInt8} {t : UInt8}
+    (_h : varintRun bs = some (ms, t)) : 0 < ms.length + 1 := Nat.succ_pos _
 
 end BaseN.Varint
