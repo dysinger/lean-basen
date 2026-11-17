@@ -581,8 +581,13 @@ lemma keeps its signature. `ServesDigits` implies nothing about `IsRadix` — se
 weaker than `IsRadix r`: it says nothing about positional structure, so a radix that
 joins it need not have an emitter, a fixed width, or a `numeralIso`.
 
-A radix is added to this inductive **only** when `digitVal` has an arm for it. It is
-not "any radix we might support". -/
+A radix is added to this inductive **only** when `digitVal` has an arm for it **and the
+constructor is added in the same commit**. The arm is a necessary condition, not a
+sufficient one: `digitVal` also answers for radices 0, 1 and 7 (with `none` for every
+byte, falling off the chain), and none of them is in here. `servesDigits_value` states
+that this set is a **subset** of the eight, not that it equals the arm set — the equality
+is maintained by hand, one constructor per arm, and `not_isRadix_128` is what keeps the
+one wide member from bleeding into the positional predicate. -/
 inductive ServesDigits : Nat → Prop
   /-- Every positional radix is digit-served — the implication, as a constructor so
   that `cases` can cross it without a named lemma at each call site. -/

@@ -62,7 +62,9 @@ varint's length encodes a continuation structure rather than a digit count.
 
 `varintRun_reassemble` is stated over a **prefix**, not the whole input: a numeral does
 not own the bytes after its terminator, and claiming it did would be false on every
-input with trailing data.
+input with trailing data. The consequence is stated rather than left implicit:
+`varintValue` decodes the **first** numeral and does not inspect what follows it, so a
+truncated continuation sequence or a second numeral is discarded, not rejected.
 
 **The live spec's requirement 7 is repaired in the same change.** `basen-uppercase-prepass`
 had an `ADDED`-only delta and so left it asserting the withdrawn RFC obligation as

@@ -24,21 +24,31 @@ happens to prove.
 carrying weight `b⁰`. LEB128 reads a run **least-significant-group-first**, each group
 shifted by `7k`, with the terminator carrying the *highest* weight. The two agree on
 every **palindromic** group list — which includes every all-equal one — so the natural
-test vectors prove an equality that is not there. Measured, on the groups
-`(bs.map (fun c => c.toNat % 128))`:
+test vectors prove an equality that does not hold.
 
-| vector                     | groups                 | shift-fold | `toNat 128` | agree? |
-| -------------------------- | ---------------------- | ---------: | ----------: | ------ |
-| `[0x01]`                   | `[1]`                  |          1 |           1 | yes    |
-| `[0x81, 0x01]`             | `[1, 1]`               |        129 |         129 | yes    |
-| `[0x81, 0x81, 0x01]`       | `[1, 1, 1]`            |      16513 |       16513 | yes    |
-| `[0xFF, 0xFF, 0xFF, 0x7F]` | `[127, 127, 127, 127]` |  268435455 |   268435455 | yes    |
-| **`[0x80, 0x80, 0x01]`**   | `[0, 0, 1]`            | **16384**  |       **1** | **NO** |
+**Both columns are labelled with their type, because they are different objects.** The
+left column is a `List UInt8` (bytes); the middle column is a `List Nat` (`group` of each
+byte, `group c := c.toNat % 128`). The splice is easy to make and it is the defect an
+earlier draft of this table contained: `[0x80, 0x80, 0x01]` as **bytes** has groups
+`[0, 0, 1]`, while `[0x80, 0x80, 0x80]` as bytes has groups `[0, 0, 0]` and
+`toNat 128` of it is `some 0`, not `some 1`. Measured:
 
-The last row is LEB128's canonical encoding of `16384`
-(`16384 = 0b100_0000_0000_0000`, groups LSB-first `0, 0, 1`). The divergence shows at
-the first vector whose leading group is zero, and `varintValue_ne_toNat_128` below pins
-it as a theorem so no later "simplification" can collapse the fold into the positional
+| `bytes : List UInt8`       | `groups : List Nat`    | shift-fold | `toNat 128 bytes` | agree? |
+| -------------------------- | ---------------------- | ---------: | ----------------: | ------ |
+| `[0x01]`                   | `[1]`                  |          1 |                 1 | yes    |
+| `[0x81, 0x01]`             | `[1, 1]`               |        129 |               129 | yes    |
+| `[0x81, 0x81, 0x01]`       | `[1, 1, 1]`            |      16513 |             16513 | yes    |
+| `[0xFF, 0xFF, 0xFF, 0x7F]` | `[127, 127, 127, 127]` |  268435455 |         268435455 | yes    |
+| **`[0x80, 0x80, 0x01]`**   | `[0, 0, 1]`            | **16384**  |             **1** | **NO** |
+| `[0x81, 0x00]`             | `[1, 0]`               |     **1**  |           **128** | **NO** |
+
+The fifth row is LEB128's canonical encoding of `16384`
+(`16384 = 0b100_0000_0000_0000`, groups LSB-first `0, 0, 1`). The sixth is the *simplest*
+non-palindromic witness — its group list `[1, 0]` breaks the palindromic symmetry in two
+elements — and it is the vector the scenario _The terminator's bits are part of the value_
+already pins, so the module states both rather than choosing. The divergence shows at the
+first vector whose leading group is zero, and `varintValue_ne_toNat_128` below pins the
+fifth as a theorem so no later "simplification" can collapse the fold into the positional
 one.
 
 `numeralIso 128` is therefore **not built and must not be**: it would give a bijection
@@ -57,11 +67,17 @@ the run is made of. The alphabet and the run agree by construction
 
 Established: the run split and its reassembly, the fold and its range bound, the
 rejection law (no terminator ⇒ `none`), the encoder, the roundtrip
-`varintValue (varintEncode n) = some n` for every `n`, and the divergence from
-`toNat 128`. Not established, deliberately: any canonicity law about *which* byte
-strings decode to a value — a non-minimal encoding such as `[0x81, 0x01]` for `1` is
-accepted, which is LEB128's own reading and a property of the format rather than of
-this layer.
+`varintValue (varintEncode n) = some n` for every `Nat`, and the divergence from
+`toNat 128`. Not established, deliberately:
+
+  * any canonicity law about *which* byte strings decode to a value — a non-minimal
+    encoding such as `[0x81, 0x01]` for `1` is accepted, which is LEB128's own reading
+    and a property of the format rather than of this layer;
+  * any law about **what follows** a numeral. `varintValue` decodes the **first** numeral
+    and does not inspect the rest, so `[0x81,0x01,0x82,0x02]` gives `some 129` (the second
+    numeral is dropped) and `[0x05,0x80,0x80]` gives `some 5` (a truncated continuation
+    sequence after a complete numeral is dropped). Composing numerals in a stream is the
+    run layer's job, not this fold's.
 
 Every law here is `[propext, Quot.sound]`-only, stdlib-only.
 -/
@@ -333,9 +349,16 @@ theorem varintValue_varintEncode (n : Nat) : varintValue (varintEncode n) = some
 /-! ## The rejection law, and the vectors the spec names
 
 The rejection law is `varintRun`'s `[]` case: a run with **no** terminator — every byte
-high-bit-set and the input exhausted — is `none`, not a partial value. It is stated over
-`varintRun` because `varintValue` is `varintRun` composed with the fold, so the absence
-of a numeral and the absence of a value are the same fact. -/
+high-bit-set and the input exhausted — is `none`, not a partial value.
+
+**`none` means exactly that and nothing more.** `varintValue bs = none` holds iff
+`varintRun bs = none`, so the two absences coincide (`varintValue_none_iff`) — but that
+is a statement about *unterminated input*, not a claim that `none` is the only way a byte
+string can fail to be a single well-formed numeral. It is not: `varintValue` decodes the
+**first** numeral and never inspects what follows, so `[0x05, 0x80, 0x80]` is
+`some 5` with two bytes of truncated continuation discarded, and `[0x81, 0x01, 0x82,
+0x02]` is `some 129` with a whole second numeral discarded. Rejecting either is the
+stream layer's job, and this layer does not claim it. -/
 
 /-- **No terminator ⇒ no value.** A byte list in which every byte has its high bit set
 has no terminator, so `varintRun` is `none` and `varintValue` is `none`. -/
@@ -362,6 +385,21 @@ theorem varintValue_no_terminator (bs : List UInt8) (h : ∀ b ∈ bs, highBitSe
   unfold varintValue
   rw [varintRun_none_of_all_high bs h]
 
+/-- **What `none` actually means**: the absence of a value and the absence of a run split
+are the *same* fact, in both directions. This is the honest version of the claim the
+section docstring used to make in prose — `varintValue` is `varintRun` composed with the
+fold, so it can only answer `none` when the run has none.
+
+It is deliberately **not** a claim that `none` covers every malformed input: a
+well-terminated numeral followed by anything at all still answers `some`, which is why
+`varintValue` is not a validator. -/
+theorem varintValue_none_iff (bs : List UInt8) :
+    varintValue bs = none ↔ varintRun bs = none := by
+  unfold varintValue
+  cases varintRun bs with
+  | none => simp
+  | some p => simp
+
 /-! ### The boundary vectors the spec names
 
 Each is an `example` closed by `decide`, so the number is the library's and not a
@@ -378,8 +416,15 @@ example : varintValue [0x81, 0x00] = some 1 := by decide
 /-- `[0xFF, 0xFF, 0xFF, 0x7F]` — the maximum a four-byte varint carries. -/
 example : varintValue [0xFF, 0xFF, 0xFF, 0x7F] = some 268435455 := by decide
 
-/-- `[0x80, 0x80, 0x01]` — LEB128's canonical `16384`, groups `[0, 0, 1]`. -/
+/-- `[0x80, 0x80, 0x01]` as **bytes** — LEB128's canonical `16384`, groups `[0, 0, 1]`. -/
 example : varintValue [0x80, 0x80, 0x01] = some 16384 := by decide
+
+/-- `[0x81, 0x00]` — the simplest **non-palindromic** witness: groups `[1, 0]`, value
+`1`, and `toNat 128` over the same bytes is `128`. Two elements are enough to break the
+palindromic symmetry, so a reader who wants the smallest counterexample needs this row,
+not the four-element one. -/
+example : varintValue [0x81, 0x00] = some 1 := by decide
+example : toNat 128 [0x81, 0x00] = some 128 := by decide
 
 /-- **The folds differ where they differ.** On `[0x80, 0x80, 0x01]` the shift-fold gives
 `16384` and the positional `toNat 128` gives `1`, which is why this module states its
