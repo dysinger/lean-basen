@@ -101,6 +101,18 @@
               chmod -R u+w work
               cd work
               rm -rf .lake
+              # **Inject the `codec` dependency, exactly as default.nix does.** A bare
+              # `cp -r ${self}` keeps the `require codec from git … @ "master"` line, and the
+              # sandbox has no network — the first version of this check failed with
+              # `SSL certificate … unable to get local issuer certificate` before it ever
+              # compiled a line. The path form makes Lake resolve the flake's pinned
+              # `codec` locally, which is also what makes the check hermetic.
+              cp -r "${codecSrc}" ./codec-src
+              chmod -R u+w ./codec-src
+              substituteInPlace lakefile.lean \
+                --replace-quiet \
+                  'require codec from git "https://github.com/dysinger/lean-codec.git" @ "master"' \
+                  'require codec from "./codec-src"'
               lake build bench
               ./.lake/build/bin/bench > bench.out 2>&1 || {
                 echo "bench exited non-zero — a value check or an invariance assertion failed:"
