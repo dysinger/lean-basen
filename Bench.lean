@@ -752,9 +752,265 @@ theorem b64Lower_decodes (n : Nat) (s : Bytes n)
 /-- The two decoded values are distinct, so the payloads' case carries information. -/
 example : (some [77, 97, 110] : Option (List UInt8)) ≠ some [183, 7, 238] := by simp
 
+/-! ## The varint yardstick: harness, C reference, and lane
+
+`basen-varint-performance` §2. Everything here is **runtime** work — it runs only when
+the `bench` binary executes, which is what `flake.nix`'s `checks.bench` does and what
+`lake build bench` alone does **not**.
+
+**This module has its own timing harness and it does not share `codec`'s.** That is a
+measured constraint, not a preference. `benchBurst` lives in `lean-codec`'s
+`Bench.lean`, which is an **exe root** exported as `packages.bench`; `basen` consumes
+`codec` as a source directory (`codecSrc`) and therefore builds only `codec`'s
+*library*, so it never sees that file. Bench is local project benchmarking and is **not
+redistributed** — there is no `Bench` library, and creating one to make it importable was
+the alternative this change **withdrew** (design D5; tasks 2.4). So `burstLane` below is
+re-implemented here.
+
+**The duplication is deliberate and it is named on both sides.** Its twin is
+`Codec.Bench.benchBurst` in `lean-codec`'s `Bench.lean`. If either is changed, read the
+other: a copy of a check with no pointer to its twin is the "two copies of one predicate"
+defect `AGENTS.md` records. The four properties reproduced from the original, each
+because dropping it produced a withdrawn figure there:
+
+1. **warm-up outside the timed span** — the first (cold) call is not measured;
+2. **a call-index-varying measure** — `measure : Nat → α → UInt8` receives the call
+   index as a *contract*, so an input that cannot vary is a `measure` defect;
+3. **min/median/max over rounds**, not one endpoint — the rounds differ only in cache
+   warmth, so the minimum is systematically the most favourable (the old `benchBurst`
+   reported it and called it "the floor");
+4. **the non-invariance assertion** — the sink is collected per call index *outside* the
+   timed window and the loop is required to be non-invariant (task 2.6).
+
+The `benchBurst` lesson this preserves most carefully is the sharpest one there: the guard
+used to be `if sink == 0 then throw`, and that is satisfied by an *invariant, fully
+folded* loop. The correct assertion is `eraseDups.length ≥ 2` — the loop was not
+invariant — plus "not every value is zero" — a varying sink of zeros is still a sink the
+elision pass produced. -/
+
+/-- **Median of a `Nat` list**, by insertion into a sorted list. Used instead of a mean:
+the mean averages in the cold start, and a best-of picks up zero-length spans from a
+coarse clock (`IO.monoNanosNow` granularity is ~41 ns). -/
+def medianOf (xs : List Nat) : Nat :=
+  let sorted := xs.foldl (fun acc x =>
+    let rec ins : List Nat → List Nat
+      | [] => [x]
+      | y :: ys => if x ≤ y then x :: y :: ys else y :: ins ys
+    ins acc) []
+  match sorted.length with
+  | 0 => 0
+  | k + 1 => sorted.getD (k / 2) 0
+
+/-- **Burst lane: `bursts` back-to-back calls inside ONE timing window, over ONE buffer.**
+
+The twin of `Codec.Bench.benchBurst` (see this section's header for why it is a second
+copy rather than an import, and for the four properties it reproduces). `mk 0` supplies
+the single buffer; `measure j buf` must vary with `j` — that is the contract, and
+`assertNonInvariant` below is what enforces it.
+
+Rounds differ only in cache warmth, so the **median** is the figure to quote and min/max
+are printed so the spread is on the record rather than behind one endpoint. -/
+unsafe def burstLane {α : Type} (label : String) (n : Nat) (bursts : Nat)
+    (buffer : α) (measure : Nat → α → UInt8) : IO Unit := do
+  -- Warm-up, outside every measured span.
+  let _ := measure 0 buffer
+  -- Non-invariance, asserted OUTSIDE the timed window (40 calls is microseconds against a
+  -- 200-call burst, so asserting does not pollute any span).
+  let sinkProbe : Array UInt8 :=
+    (Array.range 40).map fun j => measure j buffer
+  let distinct := sinkProbe.toList.eraseDups
+  if distinct.length < 2 then
+    throw (IO.userError s!"{label}: the sink is INVARIANT across all {sinkProbe.size} probed call indices (eraseDups = {distinct.length}, value {sinkProbe[0]!}) — the loop was folded or the input does not vary with the call index, so this is not a measurement")
+  if sinkProbe.all (· == 0) then
+    throw (IO.userError s!"{label}: every sink value is zero — the measured work was elided")
+  let rounds : Nat := 5
+  let mut times : List Nat := []
+  for i in [0:rounds] do
+    let t0 ← IO.monoNanosNow
+    let mut sink : UInt8 := 0
+    for j in [0:bursts] do
+      sink := sink * 31 + measure (i + j) buffer
+    let t1 ← IO.monoNanosNow
+    times := (t1 - t0) / bursts :: times
+  let mx := times.foldl max 0
+  let mn := times.foldl min (times.headD 0)
+  let md := medianOf times
+  IO.println s!"{label} [{n}]: min {mn}, median {md}, max {mx} ns/op over {times.length} rounds ({n} steps/burst)"
+
+/-- **Data-dependent sink** (the `sinkOfList` shape from `benchBurst`'s module). Folding to
+a sum or a length is constant when the input is uniform, and the optimiser then deletes
+the decode; mixing every byte's *value* in makes the fold un-foldable. Seeded with `7` so
+an all-zero result is impossible for a non-empty input, which is what lets the "every
+sink is zero" arm mean something. -/
+def sinkOfList (xs : List UInt8) : UInt8 :=
+  xs.foldl (fun a b => a * 31 + b) 7
+
+/-! ### The C reference parser: its declaration, then its value check
+
+The `@[extern]` declaration is **here, in `Bench.lean`, not in any `BaseN/` module** —
+the first of the four invariants `AGENTS.md` requires of every bench-only reference
+parser. The Lean body below is what the *kernel* sees; it is the specification the C must
+match, and it is the same function `varintValueAt` will be (task 3.1) stated as a plain
+recursion rather than through `varintRun`. Nothing proven depends on it. -/
+
+/-- The C reference parser (`BaseN/CRefVarint.c`): decode the first LEB128 numeral in
+`a`, returning `(value, consumed)`, or `none` if the buffer has no clear-high-bit
+terminator.
+
+**No width rejection, deliberately** (design D2): it is the same function as the spec on
+every input the lane feeds it. A reference that rejected at `2^32` would be measuring a
+different function. -/
+@[extern "basen_cRefVarintDecode"]
+opaque cRefVarintDecode (a : ByteArray) : Option (Nat × Nat)
+
+/-- **The reference must agree with the spec, or it is not a reference.** Value-checks the
+C parser against `BaseN.Varint.varintValue` on the module's own boundary vectors **before
+any timing is printed** (task 2.5), and on an unterminated input so the `none` arm is
+covered too. Returns the number of rows checked so the caller can assert it. -/
+def benchVarintValueCheck : IO Nat := do
+  -- The six-row table in `BaseN/Varint.lean`'s module docstring, plus the all-high-bit
+  -- rejection case and the empty buffer.
+  let vectors : List (List UInt8) :=
+    [ [0x01]
+    , [0x81, 0x01]
+    , [0x81, 0x81, 0x01]
+    , [0xFF, 0xFF, 0xFF, 0x7F]
+    , [0x80, 0x80, 0x01]
+    , [0x81, 0x00]
+    , [0x80, 0x80]        -- unterminated: both sides must answer `none`
+    , []                   -- empty: no numeral at all
+    ]
+  let mut checked : Nat := 0
+  for bs in vectors do
+    let arr := Array.mk bs
+    let c := cRefVarintDecode (ByteArray.mk arr)
+    let l := Varint.varintValue bs
+    -- The consumed length the C reports, checked against `varintRun`'s own decomposition
+    -- where there is one: members + terminator is the run's length.
+    let lConsumed := (Varint.varintRun bs).map (fun p => p.1.length + 1)
+    match c, l, lConsumed with
+    | some (cv, cc), some lv, some lc =>
+        if cv != lv then
+          throw (IO.userError s!"C reference value disagrees at {repr bs}: C {cv} vs varintValue {lv}")
+        if cc != lc then
+          throw (IO.userError s!"C reference consumed length disagrees at {repr bs}: C {cc} vs varintRun {lc}")
+        checked := checked + 1
+    | some (cv, _), none, _ =>
+        throw (IO.userError s!"C reference returned {cv} where varintValue returned none at {repr bs}")
+    | none, some lv, _ =>
+        throw (IO.userError s!"C reference returned none where varintValue returned {lv} at {repr bs}")
+    | none, none, _ =>
+        -- Both agree there is nothing to decode. `pure ()` (not `return ()`) continues the
+        -- loop; `return ()` would exit this function and silently skip every later row.
+        pure ()
+    | some _, _, none =>
+        throw (IO.userError s!"internal: varintRun had no decomposition at {repr bs} while varintValue returned some")
+  if checked < 6 then
+    throw (IO.userError s!"varint value check ran for only {checked} of the {vectors.length} vectors")
+  IO.println s!"varint C reference value check: {checked} of {vectors.length} vectors agree (value and consumed length)"
+  return checked
+
+/-! ### Task 2.6's mutation hook
+
+The lane's non-invariance assertion must be **mutation-tested**, and the mutation is a
+*hoisted* call — the loop invariant, which an invariant assertion must reject. Rather than
+editing the lane by hand to test that, `hoistProbe` runs a deliberately invariant measure
+through the *same* `burstLane`, so the assertion is exercised in the lane the binary runs
+and the mutation is permanent evidence rather than a one-off experiment. It must `throw`;
+if it ever succeeds, the assertion has stopped working and this runner throws instead. -/
+
+/-- **Mutation test for the non-invariance assertion.** A measure that ignores its call
+index is exactly what `burstLane` must reject, so this is run at the end of `benchVarint`
+under a `try` that *requires* the failure. If `burstLane` stops throwing on an invariant
+measure, this line's `else` branch fires and the lane fails. -/
+unsafe def hoistProbe : IO Unit := do
+  let buf : List UInt8 := [0x81, 0x82, 0x83, 0x84, 0x05]
+  -- `fun _ _ => …` ignores the call index: loop-invariant by construction.
+  let invariant : Nat → List UInt8 → UInt8 := fun _ bs =>
+    match Varint.varintValue bs with
+    | some v => UInt8.ofNat (v % 256)
+    | none => 200
+  let threw ←
+    try
+      -- A tiny burst: the assertion fires before any timed span matters.
+      burstLane "hoist probe (MUST fail)" 5 10 buf invariant
+      pure false
+    catch _ =>
+      pure true
+  if !threw then
+    throw (IO.userError "the non-invariance assertion did NOT reject an invariant measure — the check is broken")
+  IO.println "hoist probe OK (invariant measure rejected)"
+
+/-! ### The lane (tasks 2.5, 2.6)
+
+The buffer is a **nine-byte** varint — `[0x81…0x89, 0x05]` — long enough that the C and
+Lean paths both decode a full nine-group numeral, and varied per call at byte 0 so the
+closure is not loop-invariant. `n` in the label is the decoded byte count, so
+`ns/op ÷ n` is ns/step (printed both ways: a per-op figure and a per-step one, because a
+reader wants the latter and a raw lane gives the former).
+
+**The two rows are the same job.** `varintValue` is the proved fold; the C reference folds
+the same groups in the same order and returns the same `(value, consumed)` shape the
+pending single pass will (task 3.1), so the numbers are comparable and neither side pays a
+conversion the other does not. -/
+unsafe def benchVarint : IO Unit := do
+  -- Value checks FIRST — no timing is printed unless the reference agrees with the spec.
+  let _ ← benchVarintValueCheck
+  -- **A four-member numeral, and the length is a measured constraint, not a taste.**
+  -- `0x81…0x84` are high-bit-set (members) and `0x05` terminates: five bytes, five groups,
+  -- value < 2^35. A first attempt used nine members (`0x81…0x89`), and that is the C
+  -- reference's **own** out-of-domain case: the varying terminator sits at `128^9 = 2^63`,
+  -- so the value reached ~2^70 and the C `uint64_t` accumulator overflowed (measured:
+  -- `varintValue` gave `some 19099797013512896769`, and the C side wrapped). The
+  -- reference's header says up to nine groups are in domain — this lane stays well under
+  -- that so **both sides compute the same function**, which is the whole point of a
+  -- yardstick.
+  let buf : List UInt8 := [0x81, 0x82, 0x83, 0x84, 0x05]
+  let n := buf.length
+  let arr := Array.mk buf
+  -- `j` varies the TERMINATOR's low group (the last byte), so the decoded value changes per
+  -- call and neither closure is invariant. Byte 0 is left as a member to keep the run's
+  -- length constant (a varying run length would make ns/step a ratio of two different jobs).
+  let varyTerm (j : Nat) : List UInt8 :=
+    buf.dropLast ++ [UInt8.ofNat (j % 128)]
+  -- **The sink mixes the value's HIGH bits, not `v % 256`.** Measured, and it is the
+  -- lane's own first defect: varying the terminator changes the value by exactly
+  -- `128 ^ 9 · Δ`, and `128 ^ 9` is a multiple of 256, so `v % 256` was **constant**
+  -- across all 40 call indices — the non-invariance assertion caught it (eraseDups = 1).
+  -- Folding the value through `% 2^31` then mixing keeps high-group differences, so the
+  -- sink varies with the input exactly as the measure contract requires.
+  -- **No truncation of `v` before the fold.** Two earlier attempts (a `% 256` sink and a
+  -- `v % 2^40` mask) were both caught by the non-invariance assertion, each with
+  -- `eraseDups = 1`: varying the terminator changes the value only in its *highest* group,
+  -- so any sink that discards high bits is constant in the call index. Folding the whole
+  -- value is the version that varies, and the assertion is what found all three.
+  let sinkOf (v : Nat) : UInt8 :=
+    let rec go (m acc : Nat) : Nat :=
+      if m = 0 then acc else go (m / 256) ((acc * 31 + m % 256) % 65536)
+    UInt8.ofNat (go v 7 % 251)
+  -- The Lean side: the proved fold.
+  let leanLane (j : Nat) (_ : Array UInt8) : UInt8 :=
+    match Varint.varintValue (varyTerm j) with
+    | some v => sinkOf v + 1
+    | none => 200
+  -- The C side: the reference parser. Same input, same sink shape.
+  let cLane (j : Nat) (_ : Array UInt8) : UInt8 :=
+    let a := Array.mk (varyTerm j)
+    match cRefVarintDecode (ByteArray.mk a) with
+    | some (v, _) => sinkOf v + 1
+    | none => 200
+  burstLane "varint C reference (hand-written)" n 200 arr cLane
+  burstLane "varint varintValue (proved)     " n 200 arr leanLane
+  -- The mutation test (2.6), which must run last so its expected failure cannot mask a
+  -- real one.
+  hoistProbe
+
 end Bench
 
-/-- `main` runs and exits 0 (type-checking the `example`s above is the gate;
-there is no runtime smoke lane here). -/
-def main : IO Unit :=
-  pure ()
+/-- `main` runs the compile-time `example`s implicitly (they fire at elaboration) and then
+the **runtime** varint lane, whose value checks and non-invariance assertions `throw` on
+failure. `flake.nix`'s `checks.bench` runs this binary and pins each printed line, so a
+deleted check is a build failure rather than a shorter log. -/
+unsafe def main : IO Unit := do
+  Bench.benchVarint
+  IO.println "done"
