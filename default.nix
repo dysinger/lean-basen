@@ -17,22 +17,38 @@
 # `bench` is an `lean_exe` whose value checks are **all compile-time**: `example … :=
 # rfl` and `example … := by native_decide` both fire while Lake elaborates the module.
 # There are 12 of the latter, sanctioned and recorded in `Bench.lean` (bench-only,
-# outside the axiom gate; `Axioms.lean` asserts the count). `Bench.lean`'s `main` is
-# `pure ()` — the lane has no runtime work — so **building it is what runs the checks**.
+# outside the axiom gate; `Axioms.lean` asserts the count). Since
+# `basen-varint-performance` §2, `Bench.lean`'s `main` **is not** `pure ()`: it runs the
+# varint value checks and timing lanes (`benchVarint`), so the binary must be *executed*
+# for those to happen. See `flake.nix`'s `checks.bench`, which does that (mirroring
+# `lean-codec`'s arrangement, where a value check that cannot fail the gate is not a check).
 #
-# So what `nix build .#bench` proves is that the lane **builds in the sandbox**: the
-# dependency injection resolves, the module elaborates, every vector is checked at
-# compile time, and the executable links. It does *not* prove anything about runtime
-# output, because there is none. Three documents used to say the lane must be *run*
-# for its checks to happen; that was false of this code (`codec-audit-round-six`
-# R7-16, design §D4) and is corrected here. `installPhase` still executes the binary
-# only as a smoke check that it starts and exits 0.
+# **One C object is linked, and it is bench-only.** `lakefile.lean` declares
+# `moreLinkObjs := #[cRefVarintO]`, compiling `BaseN/CRefVarint.c` — the hand-written
+# LEB128 reference parser the varint lane measures against (`AGENTS.md`'s "one bench-only
+# reference parser per package" rule; the other instance is `lean-codec`'s
+# `Codec/CRef.c`). The declaration that reaches it is
+# `@[extern "basen_cRefVarintDecode"]` in `Bench.lean`, never in a `BaseN/` module: the
+# library stays pure Lean and the object is not in the `#print axioms` gate. **It parses
+# bytes**, so it is deliberately outside the "pure Lean library" rule below — it exists to
+# be measured against, never used.
+#
+# **`BaseN/CRefVarint.c` must stay git-tracked** — `src = ./.` snapshots only tracked
+# files through the flake, so an untracked `.c` breaks the sandboxed bench build from a
+# clean clone (the `codec-audit-round-seven` H-04 trap). (A bare `nix-build`/
+# `import ./default.nix` takes the whole directory, untracked files included.)
+#
+# So what `nix build .#bench` proves is that the lane **builds in the sandbox**; what
+# `flake.nix`'s `checks.bench` proves is that it **runs** — the dependency injection
+# resolves, the module elaborates, every compile-time vector is checked, the C object
+# links, and the runtime value checks and non-invariance assertions pass.
 #
 # The `codec` dependency is injected as a flake input by the consumer, and via
 # `require codec from git` for the no-flakes dev loop (see `lakefile.lean`).
 #
-# Plain nixpkgs `lean4`; the codecs are pure Lean (no per-format C, no
-# @[extern] seam), so every law stays `[propext, Quot.sound]`-only.
+# Plain nixpkgs `lean4`. The **library** is pure Lean (no per-format C, no `@[extern]`
+# seam), so every law stays `[propext, Quot.sound]`-only; the only C in the tree is the
+# bench-only reference parser described above, which is not part of the library.
 
 {
   lean4,
@@ -141,9 +157,13 @@ in
       runHook preInstall
       mkdir -p "$out/bin"
       cp .lake/build/bin/bench "$out/bin/bench"
-      # The checks all fired at *build* time (Lake elaborates every `example`), so
-      # this execution is a smoke test that the binary starts and exits 0 — not the
-      # thing that verifies the vectors.  See the header comment.
+      # The compile-time vectors fired at *build* time (Lake elaborates every
+      # `example`). This execution additionally runs the **runtime** checks —
+      # `benchVarint`'s value checks against the C reference and its non-invariance
+      # assertions — both of which `throw` on failure and so exit non-zero here. It is
+      # still only a *package* install, not the gate: the gate is `flake.nix`'s
+      # `checks.bench`, which additionally pins each check's printed line so a deleted
+      # check is a build failure rather than a shorter log. See the header comment.
       "./.lake/build/bin/bench"
       runHook postInstall
     '';
