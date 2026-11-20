@@ -993,6 +993,11 @@ unsafe def benchVarint : IO Unit := do
     match Varint.varintValue (varyTerm j) with
     | some v => sinkOf v + 1
     | none => 200
+  -- The single pass (3.1/3.4): the candidate replacement, same sink shape.
+  let atLane (j : Nat) (_ : Array UInt8) : UInt8 :=
+    match Varint.varintValueAt (varyTerm j) with
+    | some (v, _) => sinkOf v + 1
+    | none => 200
   -- The C side: the reference parser. Same input, same sink shape.
   let cLane (j : Nat) (_ : Array UInt8) : UInt8 :=
     let a := Array.mk (varyTerm j)
@@ -1001,6 +1006,7 @@ unsafe def benchVarint : IO Unit := do
     | none => 200
   burstLane "varint C reference (hand-written)" n 200 arr cLane
   burstLane "varint varintValue (proved)     " n 200 arr leanLane
+  burstLane "varint varintValueAt (1 pass)   " n 200 arr atLane
   -- The mutation test (2.6), which must run last so its expected failure cannot mask a
   -- real one.
   hoistProbe
