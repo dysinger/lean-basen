@@ -42,12 +42,12 @@ So every number below is now checked against the environment by `headerNumbers`,
 three separate claims: the pin total, its `BaseN`/`Codec` split, and the footprint
 distribution's three-way split. If this paragraph drifts, the build names the figure.
 
-The file carries **679 pins**: **676** are `BaseN.*` laws and **3** are `Codec.*`
+The file carries **689 pins**: **686** are `BaseN.*` laws and **3** are `Codec.*`
 (`roundtrip`, `bidir`, `decode_spec`) — the *dependency's* laws, pinned for discipline
 and outside this repo's own universe. `publicTheorems` walks only `BaseN`, so the
-gate's own universe is **730 = 676 + 54 allowlisted**. The 676 `BaseN` pinned
-footprints are 543 `[propext, Quot.sound]`, 86 `[propext]`-only and 47 axiom-free
-(543 + 86 + 47 = 676), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
+gate's own universe is **741 = 686 + 55 allowlisted**. The 686 `BaseN` pinned
+footprints are 550 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
+(550 + 87 + 49 = 686), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
 `Classical.choice` appears nowhere. (Seven of the 30 new **`gatedNames`** entries report no
 axioms; the file carries a sixth axiom-free `#print` block for `varintRun.eq_def`, so
 "axiom-free blocks" and "axiom-free gated names" are two counts, not one.)
@@ -61,7 +61,7 @@ four non-canonical tail shapes had neither.
 
 Adding a law therefore means adding its gate: the count above is checkable with
 `grep -c '^#print axioms' Axioms.lean` against a `grep` of the modules'
-`^theorem` lines, and a mismatch means a law landed un-gated. It is **682** today,
+`^theorem` lines, and a mismatch means a law landed un-gated. It is **693** today,
 against **676** `gatedNames` entries — the six extra are the compiler-emitted
 `eq_def` theorems for `digitTail`, `isDigits`, `strip`, `varintRun` and `natGroups`,
 which need a block for the *footprint* and an allowlist entry for the *partition*,
@@ -1610,12 +1610,12 @@ the `BaseN` namespace:
 
 | side | count |
 | --- | --- |
-| public theorems in the `BaseN` namespace | **730** |
-| pinned by a `#guard_msgs` above (`gatedNames`) | **676** |
+| public theorems in the `BaseN` namespace | **741** |
+| pinned by a `#guard_msgs` above (`gatedNames`) | **686** |
 | allowlisted (`generatedAuxAllowlist`) | **54** |
 | un-gated and unlisted | **0** |
 
-730 = 676 + 54, with no third route. Of the 54 allowlisted, **45** are the ones the
+741 = 686 + 55, with no third route. Of the 54 allowlisted, **45** are the ones the
 suffix classifier drops (`*.inj` ×9, `*.injEq` ×9, `*.sizeOf_spec` ×11, `*.eq_def`
 ×16) and **9** are the hand-reviewed ones that the classifier does *not* match
 (`brecOn.eq` ×2, `*.go` ×6, `Run.step`) — the `*.go` helpers are the trap, since
@@ -1639,7 +1639,7 @@ is how this package carried eight dead public `Run` values (`bitRun`, `quartetRu
 | `definitionSurfaceAllowlist` | **16** |
 | silent | **0** |
 
-164 = 148 + 16. The middle row is a **mention proxy**: it says no public definition
+167 = 151 + 16. The middle row is a **mention proxy**: it says no public definition
 is covered by *silence*, not that it has a characterised law, and it can be satisfied
 vacuously. The **16** allowlisted, decomposed by cause (counted from the list, not
 recalled):
@@ -1668,7 +1668,7 @@ law obligation, and §3.2's ties already constrain these blocks where it counts.
 
 The 3 `Codec.*` pins (roundtrip/bidir/decode_spec) are the dependency's laws and lie
 *outside* this namespace — pinned for discipline, not partitioned, which is why
-`grep -c '^#print axioms'` reports **682** against `gatedNames`' **676** — the six
+`grep -c '^#print axioms'` reports **693** against `gatedNames`' **686** — the seven
 `RadixCodec`/`Varint` `eq_def` blocks measure footprints of names `gatedNames` cannot hold.
 
 **Both figures in that sentence are asserted** (R7-06, `codec-audit-round-six` §2.2).
@@ -2079,7 +2079,15 @@ def generatedAuxAllowlist : Array Name := #[
 -- block (the *footprint*) and this entry (the *partition*) — `eq_def` is not in
 -- `isGeneratedAux`'s suffix list, so the block alone leaves them unpartitioned.
   `BaseN.Varint.varintRun.eq_def,
-  `BaseN.Varint.natGroups.eq_def
+  `BaseN.Varint.natGroups.eq_def,
+
+-- **`*.eq_def` for §3's single-pass worker** (`basen-varint-performance`) — the recursion
+-- equation of `varintPass`, a `match`-def. Same two-registry rule as the entries above: it
+-- needs the `#guard_msgs` block above (its footprint) **and** this entry (the partition),
+-- and it must not appear in `gatedNames`, which is a list of theorems the gate partitions —
+-- a compiler-emitted aux is not one. `grep -c 'varintPass.eq_def' BaseN/Varint.lean` is 0:
+-- the proofs unfold `varintPass` directly rather than citing it.
+  `BaseN.Varint.varintPass.eq_def
 ]
 
 
@@ -2973,6 +2981,40 @@ still pass every all-equal-group test.
 #guard_msgs in
 #print axioms BaseN.Varint.varintValue_varintEncode
 
+/-- info: 'BaseN.Varint.varintPass.eq_def' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintPass.eq_def
+/-- info: 'BaseN.Varint.varintPass_cons_clear' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintPass_cons_clear
+/-- info: 'BaseN.Varint.varintPass_cons_high' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintPass_cons_high
+/-- info: 'BaseN.Varint.varintPass_isNone_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintPass_isNone_iff
+/-- info: 'BaseN.Varint.varintPass_run' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintPass_run
+/-- info: 'BaseN.Varint.varintPass_stops' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintPass_stops
+/-- info: 'BaseN.Varint.varintPass_value_arith' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintPass_value_arith
+/-- info: 'BaseN.Varint.varintValueAt_eq' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintValueAt_eq
+/-- info: 'BaseN.Varint.varintValueAt_ne_toNat_128' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintValueAt_ne_toNat_128
+/-- info: 'BaseN.Varint.varintValueBytes_eq' does not depend on any axioms -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintValueBytes_eq
+/-- info: 'BaseN.Varint.varintValueBytes_value' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Varint.varintValueBytes_value
+
 -- BEGIN PINNED gatedNames
 /-- The `BaseN.*` names this file pins a `#guard_msgs` block for. Kept in lockstep
 with the blocks above by the `coverage` check, which fails on any drift. Written
@@ -3004,6 +3046,16 @@ def gatedNames : List Lean.Name := [
   `BaseN.Varint.varintRun_none_of_all_high,
   `BaseN.Varint.varintRun_reassemble,
   `BaseN.Varint.varintRun_term_clear,
+  `BaseN.Varint.varintPass_cons_clear,
+  `BaseN.Varint.varintPass_cons_high,
+  `BaseN.Varint.varintPass_isNone_iff,
+  `BaseN.Varint.varintPass_run,
+  `BaseN.Varint.varintPass_stops,
+  `BaseN.Varint.varintPass_value_arith,
+  `BaseN.Varint.varintValueAt_eq,
+  `BaseN.Varint.varintValueAt_ne_toNat_128,
+  `BaseN.Varint.varintValueBytes_eq,
+  `BaseN.Varint.varintValueBytes_value,
   `BaseN.Varint.varintValue_none_iff,
   `BaseN.Varint.varintValue_lt,
   `BaseN.Varint.varintValue_ne_toNat_128,
@@ -3886,9 +3938,9 @@ run_cmd do
   let gated := BaseNAxioms.gatedNames.length
   let allow := BaseNAxioms.generatedAuxAllowlist.size
   -- Keep these in lockstep with the "universe, as measured" table above.
-  let expectedPub := 730
-  let expectedGated := 676
-  let expectedAllow := 54
+  let expectedPub := 741
+  let expectedGated := 686
+  let expectedAllow := 55
   let mut bad : Array String := #[]
   if pub.size != expectedPub then
     bad := bad.push s!"public theorems: table says {expectedPub}, environment has {pub.size}"
@@ -3956,8 +4008,8 @@ run_cmd do
   -- The sentence names two counts and states a relation; asserting only the sum
   -- leaves both free to drift together while the prose goes stale, which is exactly
   -- what happened (`440 against 437` vs a truth of `443 / 440`).
-  let statedPrintBlockCount := 682
-  let statedGatedNamesCount := 676
+  let statedPrintBlockCount := 693
+  let statedGatedNamesCount := 686
   let gateSrc ← IO.FS.readFile "Axioms.lean"
   -- The prose's "443 `#print axioms` blocks" means the *code* blocks: the ones
   -- starting at column 0. A plain substring count also picks up every mention of
@@ -3989,9 +4041,9 @@ run_cmd do
   -- The `Codec.*` pins are inside `distPS` because `collectAxioms` is what counts
   -- them; `gatedNames` does not contain them, so no subtraction is needed — this is
   -- measured, not assumed: a mismatch below prints all four.
-  let statedDistPS := 543
-  let statedDistP := 86
-  let statedDistZ := 47
+  let statedDistPS := 550
+  let statedDistP := 87
+  let statedDistZ := 49
   if distPS != statedDistPS then
     bad := bad.push s!"distribution says {statedDistPS} [propext, Quot.sound], measured {distPS}"
   if distP != statedDistP then
@@ -4038,8 +4090,8 @@ run_cmd do
   let mentionedCount := defs.size - BaseNAxioms.definitionSurfaceAllowlist.size
   logInfo m!"basen axiom gate: {defs.size} public definitions covered, {mentionedCount} mentioned and {BaseNAxioms.definitionSurfaceAllowlist.size} allowlisted (mention proxy)"
   -- Asserted, like the theorem table: a stale def count is a build failure.
-  let expectedDefs := 164
-  let expectedMentioned := 148
+  let expectedDefs := 167
+  let expectedMentioned := 151
   let expectedDefAllow := 16
   let mut bad : Array String := #[]
   if defs.size != expectedDefs then
