@@ -60,6 +60,67 @@
         # Formatting check (treefmt).
         checks.formatting = treefmtModule.config.build.check self;
 
+        # **The runtime bench gate** (`basen-varint-performance` §2, mirroring
+        # `lean-codec`'s `checks.bench`).
+        #
+        # `packages.bench` only *builds* the lane; its compile-time `example`s fire while
+        # Lake elaborates the module, and its `installPhase` runs the binary as a smoke
+        # test. But the varint lane's checks are **runtime**: the C reference's value
+        # check, both `burstLane` non-invariance assertions, and the hoist mutation probe
+        # all run only when the binary executes, and each `throw`s on failure. Nothing in
+        # the repo previously reached those, so a broken C reference or an invariant burst
+        # row could not fail CI.
+        #
+        # So this check builds **and runs** the lane, fails on a non-zero exit, and pins
+        # each printed line whose *absence* would be indistinguishable from a check that
+        # was deleted — the defect class `AGENTS.md` records. `set -euo pipefail` is
+        # load-bearing and its absence was a defect in the codec twin (a failing `grep -q`
+        # is the whole point, and `runCommand`'s builder does not run its body under `set
+        # -e`).
+        #
+        # The inputs are `lean4` and a C compiler: Lean's C backend compiles the exe and
+        # links `cRefVarintO` (`BaseN/CRefVarint.c`). It is a `checks` entry rather than
+        # merely `packages.bench` because a value check that cannot fail the gate is not a
+        # check.
+        checks.bench =
+          pkgs.runCommand "basen-bench-check"
+            {
+              nativeBuildInputs = [
+                _pkg.lean4
+                pkgs.stdenv.cc
+                pkgs.git
+              ];
+            }
+            ''
+              set -euo pipefail
+              runHook preBuild
+              # Build in a writable copy: the flake source is a read-only store path, so
+              # `lake build` cannot create `.lake/` there. Copying is also what makes the
+              # check hermetic — it compiles the tree the flake pins.
+              cp -r ${self} work
+              chmod -R u+w work
+              cd work
+              rm -rf .lake
+              lake build bench
+              ./.lake/build/bin/bench > bench.out 2>&1 || {
+                echo "bench exited non-zero — a value check or an invariance assertion failed:"
+                cat bench.out
+                exit 1
+              }
+              cat bench.out
+              # Every line here is a check whose silence would look exactly like a check
+              # that was deleted. Pinning them makes the deletion a build failure.
+              grep -q 'varint C reference value check: 6 of 8 vectors agree' bench.out
+              grep -q 'varint C reference (hand-written)' bench.out
+              grep -q 'varint varintValue (proved)' bench.out
+              grep -q 'hoist probe OK (invariant measure rejected)' bench.out
+              grep -q '^done$' bench.out
+              # A burst row that printed nothing is a row that did not run.
+              test "$(grep -c 'steps/burst' bench.out)" -ge 2
+              touch "$out"
+              runHook postBuild
+            '';
+
         formatter = treefmtModule.config.build.wrapper;
 
         devShells.default = pkgs.mkShellNoCC {
