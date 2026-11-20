@@ -7,6 +7,55 @@ the OpenSpec ledger in the sibling `lean-codec` repo
 (`openspec/changes/lean-basen/`) records the task-level detail, and `AGENTS.md`
 records the conventions.
 
+## 2026-11-20 — A single-pass varint, proved equal, and measured
+
+`basen-varint-radix` archived with its performance half deferred (`tasks.md`
+§11.4–11.6), and `basen-varint-performance` is the successor that picks it up. This is
+its §2–§4.
+
+**The yardstick first.** `BaseN/CRefVarint.c` is the package's first C file, and the
+second bench-only reference parser in the ecosystem (`Codec/CRef.c` is the other;
+`AGENTS.md`'s "one per package" rule now names both). It is bench-only, has no
+`@[extern]` in `BaseN/`, is in no axiom gate and is reachable from no `BaseN` module —
+the four invariants are unchanged. `Bench.lean` gained a `benchVarint` lane: **value
+checks against `varintValue` before any timing**, then three burst rows, then a
+`hoistProbe` that requires an invariant measure to be rejected on every run.
+`flake.nix` gained `checks.bench`, which builds **and runs** the lane — the runtime
+checks were previously unreachable from CI.
+
+**The single pass.** `varintValueAt : List UInt8 → Option (Nat × Nat)` fuses the
+decomposition and the fold into **one traversal**, returning `(value, consumed)`. It is
+added **beside** `varintRun`/`varintValue`, never over them: every law stays stated over
+the decomposition, and the one new obligation is the agreement
+
+```lean
+varintValueAt bs
+  = (varintRun bs).map (fun p => (shiftFold ((p.1 ++ [p.2]).map group), p.1.length + 1))
+```
+
+so it is a refinement of the proved function rather than a second definition of the
+format. D4 adds `varintValueBytes (n) (s : Bytes n)`, proved equal through `List.ofFn`;
+the module is **not** converted. Every new law is `[propext, Quot.sound]`-only or
+weaker — zero `Classical.choice`, checked on all eleven.
+
+**Measured — the lane's own output, `n = 5`, medians in ns/op over 5 rounds.** Six runs
+in one session; the single pass beat the proved fold in **6 of 6** and the C reference in
+**6 of 6**:
+
+| row             | medians across six runs      |
+| --------------- | ---------------------------- |
+| C reference     | 190, 189, 194, 173, 150, 118 |
+| `varintValue`   | 217, 230, 212, 205, 173, 138 |
+| `varintValueAt` | 146, 159, 145, 134, 118, 94  |
+
+So the four traversals cost more than the C's single pass plus its `lean_object`
+allocation, and the single pass is ~25–30% faster than the fold it replaces. Absolute
+cells move by ~1.5× between runs on this host; the ordering does not. **Quote the
+median and the range, never the min alone.**
+
+**Gate:** `686 pinned + 55 allowlisted = 741 of 741` public theorems, `167` public defs
+(`151` mentioned, `16` allowlisted), `lake build` 30 jobs, `lake build bench` 56.
+
 ## 2026-11-17 — `ServesDigits` split, radix 128, and varint as a run
 
 `basen-radix`'s §7.1 named varint as "enabled by this layer but not delivered", and
