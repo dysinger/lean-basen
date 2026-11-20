@@ -46,6 +46,25 @@ lean_lib Axioms where
   satisfied by an unproven law. -/
   moreLeanArgs := #["-DwarningAsError=true"]
 
+/-- Compile the **benchmark-only C reference parser** (`BaseN/CRefVarint.c`) into an
+object file.
+
+This is *not* a Layer-2 trust seam and is **not** part of the `#print axioms` gate:
+nothing in the proven library calls it, it carries no `@[extern]` primitive in any
+`BaseN/` module, and the library stays pure Lean. It exists only so the bench can
+measure a hand-written C varint parser over the same bytes as `varintValue`, which
+`AGENTS.md` names as the honest reference for a per-element codec (a `memcpy` ratio is
+a category error). Linked into `bench` only.
+
+`AGENTS.md`'s "one bench-only reference parser per package" rule names this file and
+`lean-codec`'s `Codec/CRef.c`; the declaration that reaches it is `cRefVarintDecode` in
+`Bench.lean`, exactly as `cRefByteMany` lives in `lean-codec`'s `Bench.lean` and never
+in its library. -/
+target cRefVarintO (pkg) : FilePath := do
+  let oFile := pkg.buildDir / "CRefVarint.o"
+  let srcFile := pkg.dir / "BaseN" / "CRefVarint.c"
+  buildLeanO oFile (Job.pure srcFile)
+
 /- The same flag again, for the same reason, and it was **missing** here until
 `basen-radix`'s §8.8. `-DwarningAsError` on `lean_lib basen` rides on the modules *that
 lib compiles*; `Bench.lean` is in neither `basen` nor `Axioms`, so a `sorry` in its own
@@ -56,3 +75,4 @@ this flag, stubbing one of `Bench.lean`'s own `example`s to `sorry` fails the bu
 lean_exe bench where
   root := `Bench
   moreLeanArgs := #["-DwarningAsError=true"]
+  moreLinkObjs := #[cRefVarintO]
