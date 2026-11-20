@@ -93,10 +93,12 @@ Every law here is `[propext, Quot.sound]`-only, stdlib-only.
 -/
 
 import BaseN.Radix
+import Codec.Codec
 
 namespace BaseN.Varint
 
 open BaseN.Radix
+open Codec
 
 /-! ## The 7-bit group of a byte, and the continuation flag -/
 
@@ -519,5 +521,295 @@ theorem varintRun_consumed {bs : List UInt8} {ms : List UInt8} {t : UInt8}
 always advances — the property a stream loop would need to terminate. -/
 theorem varintRun_consumed_pos {bs : List UInt8} {ms : List UInt8} {t : UInt8}
     (_h : varintRun bs = some (ms, t)) : 0 < ms.length + 1 := Nat.succ_pos _
+
+/-! ## The single pass: one traversal, value and consumed length
+
+`varintValue` above is `varintRun` (a decomposition) followed by `ms ++ [t]`, `.map group`,
+and `shiftFold` — **four traversals** (tasks.md 1.2, each with its line). This section adds
+a path that does the same job in **one**, returning the value and the consumed length
+together.
+
+**It is added *beside* `varintRun` and `varintValue`, never over them** (design D3, and the
+spec's "A faster path that is not tied to the proved decomposition SHALL NOT be shipped").
+Every law in this module is stated over the decomposition, so replacing it would re-derive
+each of them; the single pass instead **is proved equal to `varintValue`**
+(`varintValueAt_eq` below), so it is a refinement of the one definition that is proved
+rather than a second one that could be wrong.
+
+**The return type is `Nat × Nat` and not a `Sigma`**, deliberately (design D3): the pair is
+`(value, consumed)`, and the relationship between the two — that `consumed` is the length
+`varintRun_consumed` pins — is `varintValueAt_eq`'s *content*, stated once as a theorem,
+rather than a structure that would need its own laws.
+
+The accumulator `(v, mul, k)` carries the partial value, the next group's weight (`128ᵍ`),
+and the bytes consumed so far. `mul` is a multiplication rather than a shift because a
+`UInt8` group is a `Nat` here, which is the same representation `shiftFold`'s `acc * 128 + g`
+uses. -/
+
+/-- The worker: fold the groups of `bs` least-significant-first, carrying the partial
+value `v`, the next group's weight `mul`, and the bytes consumed `k`. Stops at the first
+byte with its high bit clear (the terminator), which is included as the top group; `none`
+if the list is exhausted first.
+
+This is `varintRun`'s decomposition and `shiftFold`'s fold **fused into one pass**: the
+decomposition's stop point and the fold's weights are the same traversal. -/
+def varintPass : List UInt8 → Nat → Nat → Nat → Option (Nat × Nat)
+  | [], _, _, _ => none
+  | c :: cs, v, mul, k =>
+    let v' := v + (c.toNat % 128) * mul
+    if c.toNat < 128 then some (v', k + 1)
+    else varintPass cs v' (mul * 128) (k + 1)
+
+/-- **The single-pass varint decoder.** Returns `(value, consumed)` for the first numeral
+in `bs`, or `none` when `bs` has no clear-high-bit terminator. Equals `varintValue` on the
+value and `varintRun_consumed` on the length (`varintValueAt_eq`). -/
+def varintValueAt (bs : List UInt8) : Option (Nat × Nat) := varintPass bs 0 1 0
+
+/-- **The worker, unfolded on the high-bit-set arm.** A recursion equation stated as its
+own lemma: `unfold` cannot reduce a `match`-`def` at a variable argument, which is the
+trap `AGENTS.md` records for `count`/`relRepeat` in this library. -/
+theorem varintPass_cons_high (c : UInt8) (cs : List UInt8) (v mul k : Nat)
+    (h : 128 ≤ c.toNat) :
+    varintPass (c :: cs) v mul k =
+      varintPass cs (v + (c.toNat % 128) * mul) (mul * 128) (k + 1) := by
+  simp only [varintPass]
+  rw [ite_eq_right (by omega)]
+
+/-- **The worker, unfolded on the terminator arm.** -/
+theorem varintPass_cons_clear (c : UInt8) (cs : List UInt8) (v mul k : Nat)
+    (h : c.toNat < 128) :
+    varintPass (c :: cs) v mul k = some (v + (c.toNat % 128) * mul, k + 1) := by
+  simp only [varintPass]
+  rw [ite_eq_left h]
+
+/-- The value arithmetic `varintPass_run` needs, stated as a `Nat` identity so its proof is
+free of the induction's context: `v + g·mul + (mul·128)·S = v + mul·(S·128 + g)`. -/
+theorem varintPass_value_arith (v mul g S : Nat) :
+    v + g * mul + (mul * 128) * S = v + mul * (S * 128 + g) := by
+  have h1 : (mul * 128) * S = mul * S * 128 := by
+    rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_comm 128 S]
+  have h2 : mul * (S * 128 + g) = mul * S * 128 + mul * g := by
+    rw [Nat.mul_add, Nat.mul_assoc]
+  have h3 : g * mul = mul * g := Nat.mul_comm g mul
+  rw [h1, h2, h3]
+  omega
+
+/-- **The worker's value is `v + mul · shiftFold` of the groups it walked, and its counter
+advances by the same count** — for any prefix that is a maximal high-bit-set run `ms`
+followed by its clear terminator `t`, entered at an arbitrary `(v, mul, k)`.
+
+The counter `k` is generalised (not fixed at `0`) because the recursive arm enters at
+`k + 1`; a version pinned to `k = 0` cannot apply its own hypothesis. The members are an
+explicit list so each arm is a `cons` on `ms`, keeping the induction non-dependent — the
+`Classical.choice` trap for a list whose length equation sits in context. -/
+theorem varintPass_run (ms : List UInt8) (t : UInt8) (v mul k : Nat)
+    (hall : ∀ m ∈ ms, 128 ≤ m.toNat) (ht : t.toNat < 128) :
+    varintPass (ms ++ t :: []) v mul k =
+      some (v + mul * shiftFold ((ms ++ [t]).map group), k + ms.length + 1) := by
+  induction ms generalizing v mul k with
+  | nil =>
+    show varintPass [t] v mul k = some (v + mul * shiftFold (([t] : List UInt8).map group), k + 0 + 1)
+    rw [varintPass_cons_clear t [] v mul k ht]
+    show some (v + (t.toNat % 128) * mul, k + 1) =
+      some (v + mul * shiftFold (([t] : List UInt8).map group), k + 0 + 1)
+    have hmap : ([t] : List UInt8).map group = [group t] := rfl
+    rw [hmap, shiftFold_singleton]
+    have hg : group t = t.toNat % 128 := rfl
+    rw [hg, Nat.mul_comm (t.toNat % 128) mul]
+  | cons c cs ih =>
+    have hc : 128 ≤ c.toNat := hall c (List.mem_cons_self ..)
+    have hcs : ∀ m ∈ cs, 128 ≤ m.toNat := fun m hm => hall m (List.mem_cons_of_mem _ hm)
+    rw [List.cons_append, varintPass_cons_high c _ v mul k hc]
+    rw [ih (v + (c.toNat % 128) * mul) (mul * 128) (k + 1) hcs]
+    simp only [List.map_cons, shiftFold_cons]
+    have hg : group c = c.toNat % 128 := rfl
+    rw [hg]
+    simp only [Option.some.injEq, Prod.mk.injEq]
+    refine ⟨varintPass_value_arith v mul (c.toNat % 128)
+            (shiftFold (List.map group (cs ++ [t]))), ?_⟩
+    simp only [List.length_cons]
+    omega
+
+/-- **A terminator stops the pass, whatever follows it.** If `ms` is all high-bit-set and
+`t` is clear, then `varintPass` over `(ms ++ t :: []) ++ rest` equals the pass over the prefix
+alone — the trailing `rest` is never entered. This is the lemma that lets `varintValueAt_eq`
+route the accumulator over the numeral and drop the rest, which is what a varint does. -/
+theorem varintPass_stops (ms : List UInt8) (t : UInt8) (rest : List UInt8)
+    (v mul k : Nat) (hall : ∀ m ∈ ms, 128 ≤ m.toNat) (ht : t.toNat < 128) :
+    varintPass ((ms ++ t :: []) ++ rest) v mul k = varintPass (ms ++ t :: []) v mul k := by
+  induction ms generalizing v mul k with
+  | nil =>
+    show varintPass (t :: rest) v mul k = varintPass [t] v mul k
+    rw [varintPass_cons_clear t rest v mul k ht, varintPass_cons_clear t [] v mul k ht]
+  | cons c cs ih =>
+    have hc : 128 ≤ c.toNat := hall c (List.mem_cons_self ..)
+    have hcs : ∀ m ∈ cs, 128 ≤ m.toNat := fun m hm => hall m (List.mem_cons_of_mem _ hm)
+    have h1 : ((c :: cs) ++ t :: []) ++ rest = c :: ((cs ++ t :: []) ++ rest) := by
+      rw [List.cons_append, List.cons_append]
+    have h2 : ((c :: cs) ++ t :: []) = c :: (cs ++ t :: []) := by rw [List.cons_append]
+    rw [h1, h2, varintPass_cons_high c _ v mul k hc, varintPass_cons_high c _ v mul k hc]
+    exact ih (v + (c.toNat % 128) * mul) (mul * 128) (k + 1) hcs
+
+/-- **The single pass finds a value iff the run decomposition does.** Worker lemma for
+`varintValueAt_eq`'s `none` arm: `varintPass` (any accumulator) is `none` exactly when its
+input has no clear-high-bit byte — which is what makes its answer coincide with
+`varintRun`'s `none`. -/
+theorem varintPass_isNone_iff : ∀ (bs : List UInt8) (v mul k : Nat),
+    varintPass bs v mul k = none ↔ varintRun bs = none := by
+  intro bs
+  induction bs with
+  | nil => intro _ _ _; exact ⟨fun _ => rfl, fun _ => rfl⟩
+  | cons c cs ih =>
+    intro v mul k
+    by_cases hc : 128 ≤ c.toNat
+    · -- member: both recurse on `cs`
+      have hhigh : highBitSet c = true := by unfold highBitSet; exact decide_eq_true hc
+      rw [varintPass_cons_high c cs v mul k hc]
+      have hstep : varintRun (c :: cs) =
+          (if highBitSet c then
+             match varintRun cs with
+             | none => none
+             | some (ms, t) => some (c :: ms, t)
+           else some ([], c)) := rfl
+      rw [hstep, hhigh, ite_eq_left rfl]
+      constructor
+      · intro hpass
+        have ht := (ih (v + (c.toNat % 128) * mul) (mul * 128) (k + 1)).1 hpass
+        rw [ht]
+      · intro hrun
+        cases hcs : varintRun cs with
+        | none =>
+          exact (ih (v + (c.toNat % 128) * mul) (mul * 128) (k + 1)).2 hcs
+        | some p =>
+          rw [hcs] at hrun
+          exact absurd hrun (by simp)
+    · -- terminator: both `some`, neither `none`
+      have hclear : highBitSet c = false := by unfold highBitSet; exact decide_eq_false hc
+      rw [varintPass_cons_clear c cs v mul k (by omega)]
+      have hstep : varintRun (c :: cs) = some ([], c) := by
+        show (if highBitSet c then
+                match varintRun cs with
+                | none => none
+                | some (ms, t) => some (c :: ms, t)
+              else some ([], c)) = some ([], c)
+        rw [hclear]
+        rfl
+      rw [hstep]
+      exact ⟨fun h => absurd h (by simp), fun h => absurd h (by simp)⟩
+
+/-- **The single pass agrees with the run decomposition** — the law the spec requires
+(“A single-pass decode agrees with the run decomposition”, in the axiom gate).
+
+Same value, and the consumed length is `varintRun_consumed`'s `ms.length + 1`. Stated on the
+*value* image and the length separately, because a `Sigma`/dependent pair is exactly where
+`Classical.choice` has leaked in this family (`AGENTS.md`); `#print axioms` is checked on
+this theorem and reports `[propext, Quot.sound]`-only.
+
+The proof routes both functions through `varintRun`'s own decomposition and `varintPass_run`:
+`varintValue bs` on `varintRun bs = some (ms, t)` is `shiftFold ((ms ++ [t]).map group)`, and
+`varintValueAt bs` is the same `shiftFold` reached from the other side. -/
+theorem varintValueAt_eq (bs : List UInt8) :
+    varintValueAt bs
+      = (varintRun bs).map (fun p => (shiftFold ((p.1 ++ [p.2]).map group), p.1.length + 1)) := by
+  unfold varintValueAt
+  cases hrun : varintRun bs with
+  | none =>
+    -- The run is none exactly when the input has no terminator; the pass must agree.
+    symm
+    -- `varintValueAt bs` is `varintPass bs 0 1 0`, which is none iff no terminator exists.
+    rw [(varintPass_isNone_iff bs 0 1 0).2 hrun]
+    simp
+  | some p =>
+    obtain ⟨ms, t⟩ := p
+    have hre := varintRun_reassemble bs ms t hrun
+    obtain ⟨rest, hrest⟩ := hre
+    have hhigh : ∀ m ∈ ms, 128 ≤ m.toNat := by
+      intro m hm
+      have := varintRun_member_high bs ms t hrun m hm
+      unfold highBitSet at this
+      exact of_decide_eq_true this
+    have hterm : t.toNat < 128 := by
+      have := varintRun_term_clear bs ms t hrun
+      unfold highBitSet at this
+      exact Nat.lt_of_not_le (of_decide_eq_false this)
+    -- `varintPass bs 0 1 0 = varintPass (ms ++ t :: rest) 0 1 0`, and the pass stops at
+    -- `t`, so the trailing `rest` is never entered. `varintPass_run` states it over
+    -- `ms ++ t :: []`, so split the append to expose that prefix.
+    subst hrest
+    have hsplit : ms ++ t :: rest = (ms ++ t :: []) ++ rest := by
+      simp [List.append_assoc]
+    rw [hsplit]
+    -- The worker stops at the terminator; `varintPass_run` gives the value on the prefix.
+    have hrun' : varintPass (ms ++ t :: []) 0 1 0
+        = some (shiftFold ((ms ++ [t]).map group), ms.length + 1) := by
+      simpa using varintPass_run ms t 0 1 0 hhigh hterm
+    rw [varintPass_stops ms t rest 0 1 0 hhigh hterm, hrun']
+    simp
+
+/-! ## The `Bytes n` entry point (design D4)
+
+Archived §11.4's complaint is that varint is the **only** decoder in `BaseN/` that cannot
+take the library's substrate: `Run.decodeFull : … → Bytes n → Option (List α)`, while
+`varintValue`/`varintValueAt` are `List UInt8 → …`. This section adds the substrate entry
+**as another entry**, proved equal to the `List` form through the existing conversion —
+**it does not convert the module** (design D4). Wholesale conversion is the
+`basen-radix`-scale re-derivation D1/D3 avoid, and the laws above stay stated over `List`.
+
+The conversion is `List.ofFn`, the same one the module's own proofs use for `Bytes`
+(`List.ofFn (MZ : Bytes 8)` etc. in `BaseN/Base32.lean`) and the one `codec`'s
+`bytesToArray`/`arrayToBytes` pair sits on top of. So this entry costs one `List.ofFn` at
+the boundary and nothing more — the honest limitation D4 states rather than hides. -/
+
+/-- **The `Bytes n` entry point.** Decodes the first numeral in a length-indexed byte
+string, returning `(value, consumed)`. Proved equal to the `List` form (`varintValueBytes_eq`)
+by unfolding the conversion, so it is the same function and not a second one. -/
+def varintValueBytes (n : Nat) (s : Bytes n) : Option (Nat × Nat) :=
+  varintValueAt (List.ofFn s)
+
+/-- **The `Bytes n` entry agrees with the `List` entry** — the substrate does not change the
+answer, which is what makes it *another entry* rather than a second definition. -/
+theorem varintValueBytes_eq (n : Nat) (s : Bytes n) :
+    varintValueBytes n s = varintValueAt (List.ofFn s) := rfl
+
+/-- **The `Bytes n` entry's value is `varintValue`'s**, routed through `varintValueAt_eq`
+rather than re-deriving anything. -/
+theorem varintValueBytes_value (n : Nat) (s : Bytes n) :
+    (varintValueBytes n s).map Prod.fst = varintValue (List.ofFn s) := by
+  rw [varintValueBytes_eq]
+  have h := varintValueAt_eq (List.ofFn s)
+  rw [h]
+  unfold varintValue
+  cases varintRun (List.ofFn s) with
+  | none => rfl
+  | some p => rfl
+
+/-! ### The single pass on the module's own vectors
+
+Each row pins **both** components on the value vectors, so the lane's value check (which
+compares the C reference against `varintValue`) and this theorem's subject are checked
+against the same literals. A `decide` here is the library's number, not a comment's. -/
+
+example : varintValueAt [0x01] = some (1, 1) := by decide
+example : varintValueAt [0x81, 0x01] = some (129, 2) := by decide
+example : varintValueAt [0x81, 0x81, 0x01] = some (16513, 3) := by decide
+example : varintValueAt [0xFF, 0xFF, 0xFF, 0x7F] = some (268435455, 4) := by decide
+example : varintValueAt [0x80, 0x80, 0x01] = some (16384, 3) := by decide
+example : varintValueAt [0x81, 0x00] = some (1, 2) := by decide
+/-- The `none` arm: an unterminated run has no value, the same answer `varintRun` gives. -/
+example : varintValueAt [0x80, 0x80] = none := by decide
+example : varintValueAt ([] : List UInt8) = none := by decide
+/-- **The fifth row's divergence is not shared by the single pass either** — it decodes
+`[0x80, 0x80, 0x01]` to `16384`, the same as `varintValue`, and not to `toNat 128`'s `1`. -/
+theorem varintValueAt_ne_toNat_128 :
+    (varintValueAt [0x80, 0x80, 0x01]).map Prod.fst ≠ toNat 128 [0x80, 0x80, 0x01] := by
+  rw [show varintValueAt [0x80, 0x80, 0x01] = some (16384, 3) from by decide]
+  rw [show toNat 128 [0x80, 0x80, 0x01] = some 1 from by decide]
+  simp
+
+/-- **The `Bytes n` entry on a vector**, so the substrate path is value-checked and not only
+proved equal in the abstract: five bytes, four members plus a terminator, `(value,
+consumed)`. -/
+example : varintValueBytes 5 (fun i : Fin 5 => [0x81, 0x82, 0x83, 0x84, 0x05][i])
+    = some (1350615297, 5) := by decide
 
 end BaseN.Varint
