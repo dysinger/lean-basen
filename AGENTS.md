@@ -7,8 +7,20 @@ Guidance for AI coding agents working in this repository.
 `basen` — a verified base-`N` encoding/decoding library in Lean 4 (repo
 `lean-basen`, package `basen`, module namespace `BaseN`). One package covering
 base 2, 4, 8, 10, 16, 32, 64, each with a byte-list encoder + decoder and a
-proved roundtrip law. Pure Lean (no C seam, no per-format C), stdlib-only (no
-mathlib), `[propext, Quot.sound]`-only laws, zero `sorry`.
+proved roundtrip law. The **library** is pure Lean (no C seam, no per-format C),
+stdlib-only (no mathlib), `[propext, Quot.sound]`-only laws, zero `sorry`.
+
+The one C file in the tree is `BaseN/CRefVarint.c`, and it is **bench-only**: the
+hand-written LEB128 reference parser the varint lane measures against
+(`basen-varint-performance` §2). It carries no `@[extern]` in any `BaseN/` module,
+is in no axiom gate, and is reachable from nothing in the library — the
+declaration lives in `Bench.lean`. **Measured carefully, because the naive check
+lies**: `grep -rn '@\[extern' BaseN/` returns **2**, and both hits are _comments
+inside `CRefVarint.c`_; the Lean count is **0**. The honest enumeration is over
+`*.lean` files, or `grep -rn '@\[extern' BaseN/*.lean`. `../lean-codec`'s `AGENTS.md` states the
+"one bench-only reference parser **per package**" rule and names both instances
+(`Codec/CRef.c` and this one). It parses bytes, so it is deliberately outside the
+pure-Lean rule above: it exists to be measured against, never used.
 
 This is a downstream leaf of `codec` (sibling repo `../lean-codec`). It is
 initialized from `lean-nix-flake-template` and depends on `codec` via
@@ -70,21 +82,32 @@ omega)` on a **disjunction** goal drags in classical logic (omega case-splits);
 
 - `lakefile.lean` / `flake.nix` / `default.nix` / `treefmt.nix` — build shape
   from the template (renamed to `basen`), with `native`/`check`/`bench` Nix
-  targets. **The vector lane's checks fire at BUILD time, not run time**: every
-  check in `Bench.lean` is an `example` closed by `rfl` or `by native_decide`, and
-  Lake elaborates both while compiling the module. `Bench.lean`'s `main` is
-  `pure ()` — there is no runtime lane — so `nix build .#bench` proves that the lane
-  **builds in the sandbox** (dependency injection resolves, every vector is checked
-  by elaboration, the executable links), and its `installPhase` runs the binary only
-  as a smoke test that it starts and exits 0. An earlier version of this bullet said
-  the lane had to be _run_ for its checks to happen and that "a build that is not run
-  has verified nothing"; both were false of the code (`codec-audit-round-six` R7-16,
-  design §D4) and misled three documents. `bench` is a **package, not a `checks`
-  entry**, on purpose: known vectors are evidence, not a proof, so they must not be
-  able to fail the proof gate. For a fast loop use the dev-shell form —
-  `lake build bench` — which does not go through Nix at all. Running the binary adds
-  nothing to the verification — `main` is `pure ()`, so the binary's only observable
-  behaviour is exiting 0.
+  targets.
+
+  **The lane has two kinds of check and they fire at different times.** The vector
+  checks are `example`s closed by `rfl` or `by native_decide`, and Lake elaborates
+  both while compiling the module — those fire at **build** time. But `main` is
+  **not** `pure ()` any more: since `basen-varint-performance` §2 it runs
+  `benchVarint`, which **value-checks the C reference against `varintValue`** and
+  then runs three burst rows through `burstLane`, whose non-invariance assertions
+  and `hoistProbe` can all `throw`. Those fire only when the binary **runs**, and
+  `lake build bench` does not run it.
+
+  **That is why `flake.nix` has `checks.bench`.** It builds the lane, executes it,
+  fails on a non-zero exit, and `grep -q`-pins each printed line so a _deleted_
+  check is a build failure rather than a shorter log. `nix build .#bench` remains a
+  **package**: it runs the binary, but a value check that cannot fail the gate is
+  not a check — hence the `checks` entry beside it. For a fast loop use the
+  dev-shell form — `lake build bench` — which does not go through Nix.
+
+  **An earlier version of this bullet said the opposite of all of the above** ("every
+  check fires at build time", "`main` is `pure ()`", "`bench` is a package **not** a
+  `checks` entry", "running the binary adds nothing") and it was true when written.
+  It was falsified by the change that added the runtime lane, and for one commit this
+  file kept asserting it — which is this repo's own defect class ("a claim whose
+  stated method is not its code's method") in the guidance file itself. When you
+  change what `main` does, change this bullet in the same commit.
+
 - `openspec/` lives in the **`lean-codec`** repo (`openspec/changes/lean-basen/`),
   not here — the planning ledger is cross-referenced from the codec repo.
 
