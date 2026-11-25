@@ -1612,12 +1612,12 @@ the `BaseN` namespace:
 | --- | --- |
 | public theorems in the `BaseN` namespace | **744** |
 | pinned by a `#guard_msgs` above (`gatedNames`) | **689** |
-| allowlisted (`generatedAuxAllowlist`) | **54** |
+| allowlisted (`generatedAuxAllowlist`) | **55** |
 | un-gated and unlisted | **0** |
 
-744 = 689 + 55, with no third route. Of the 54 allowlisted, **45** are the ones the
+744 = 689 + 55, with no third route. Of the 55 allowlisted, **46** are the ones the
 suffix classifier drops (`*.inj` ×9, `*.injEq` ×9, `*.sizeOf_spec` ×11, `*.eq_def`
-×16) and **9** are the hand-reviewed ones that the classifier does *not* match
+×17) and **9** are the hand-reviewed ones that the classifier does *not* match
 (`brecOn.eq` ×2, `*.go` ×6, `Run.step`) — the `*.go` helpers are the trap, since
 `.go` is not in the suffix list, so they land on the kept side and only `partition`
 catches them.
