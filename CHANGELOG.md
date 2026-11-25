@@ -7,6 +7,76 @@ the OpenSpec ledger in the sibling `lean-codec` repo
 (`openspec/changes/lean-basen/`) records the task-level detail, and `AGENTS.md`
 records the conventions.
 
+## 2026-11-24 — Five `Run` values, and an enumeration that cannot shrink silently
+
+`basen-consumer-surface` §1–§2 (the change's own hard stop; §3's composed
+`b32Run`/`b64Run` and §4's strict numeral reader are separate and did not land here).
+The OpenSpec delta lives in `../lean-codec/openspec/changes/basen-consumer-surface/`.
+
+**Four one-line records, zero new mathematics.** `BaseN.Base2.bitRun`,
+`BaseN.Base4.quartetRun`, `BaseN.Base8.octRun` and `BaseN.Base10.digRun` join the
+existing `BaseN.Base16.hexRun`, each `{ elem := {x}Elem, step := {x}ConsumesByte }`
+over an element and a productivity witness that base had already proved. The gain is
+shape, not content: `Run.decodeFull r n s` is now one call for every fixed-width base.
+`Base16.lean` was **not** touched — a file move touches a proved module for no
+behavioural gain.
+
+**The enumeration is one list, and its scope is five, not seven.**
+`BaseN/RunInstances.lean` (imported by `BaseN.lean`) carries
+`runInstances : List (String × Sigma (fun α => Run α))` — the shape design D4
+_preferred_; the `List Nat` + `∃ r : Run _` fallback was **not used**, because `Sigma`
+lets `rfl` see through the projection and the list stays a literal. Three laws:
+`runInstances_names` (the five names in order), `runInstances_length` (exactly 5) and
+`runInstances_members` (the value at each index is _that_ base's `Run`, not merely
+some `Run`). Base32/Base64 have no `Run` value yet, so the file states five and the
+two literals change when the composed pair lands. Asserting seven here would have been
+the completeness claim this file exists to prevent.
+
+**Mutation-tested, all four fail the build, none committed:**
+
+| mutation                                                               | caught by                                                           | message                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| delete `("oct", …)` from `runInstances`                                | `runInstances_names`, `runInstances_length`, `runInstances_members` | `List.map (fun p => p.1) runInstances` is not definitionally equal to `["bit", "quartet", "oct", "dig", "hex"]`; `runInstances.length` is not definitionally equal to `5`; ``Tactic `decide` proved that the proposition `4 < runInstances.length` is false`` |
+| rename `"oct"` → `"bogus"` (length and count unchanged)                | `runInstances_names` only                                           | the same not-definitionally-equal message, naming the expected literal — this is the case `runInstances_length` alone cannot catch                                                                                                                            |
+| substitute `hexRun` → `bitRun` at index 4 (names and length unchanged) | `runInstances_members` only                                         | `runInstances[4].snd = ⟨UInt8, Base16.hexRun⟩` expected, `rfl` has type `?m = ?m`                                                                                                                                                                             |
+| change the asserted length `5` → `6`                                   | `runInstances_length`                                               | `runInstances.length` is not definitionally equal to `6`                                                                                                                                                                                                      |
+
+The three laws are `rfl` and each still reports `[propext, Quot.sound]` rather than
+"No axioms": the list is over a `Sigma` whose equality relates `Codec` values, so the
+literal comparison does not come out axiom-free. Measured, and it moved the gate's
+footprint distribution by **+3 `[propext, Quot.sound]` and +0 axiom-free** — a `rfl`
+over a structure is not the same claim as a `rfl` over a `Nat`.
+
+**One method correction, recorded because the first draft got it wrong.** The four new
+`Run` values were first written as `definitionSurfaceAllowlist` entries with reasons.
+The gate's `both` arm refused all four **by name**: `runInstances_members` names them
+in its _type_, so all four are _mentioned_, and an allowlist entry beside a mention is
+exactly the reason-becomes-false defect that arm exists to catch. They live on the
+mentioned side of the partition; the gate, not the task text, decided that.
+
+**Green at** (quoted from `nix develop --command lake build`, this commit):
+
+```
+info: basen axiom gate: 0 definitions dropped by the name classifier, all reason-recorded (46 listed)
+info: basen axiom gate: 10 def-name patterns, each matching a recorded declaration
+info: basen axiom gate: 689 pinned + 55 allowlisted = 744 of 744 public theorems (0 explicit exclusion(s))
+info: basen axiom gate: 744 public theorems partitioned, 689 pinned and 55 allowlisted
+info: basen axiom gate: header numbers verified (744 = 689 + 55); prose paragraph says 692 pins = 689 BaseN + 3 Codec
+info: basen axiom gate: 173 public definitions covered, 157 mentioned and 16 allowlisted (mention proxy)
+info: basen axiom gate: native_decide stated count verified (12 uses in Bench.lean, all bench-lane, none in the gate)
+info: basen axiom gate: stated footprints verified against the environment (45 claim site(s))
+Build completed successfully (31 jobs).
+```
+
+The theorem gate moved `741 = 686 + 55` → `744 = 689 + 55` and the def table
+`167 = 151 + 16` → `173 = 157 + 16`: +3 theorems, +6 defs (`bitRun`, `quartetRun`,
+`octRun`, `digRun`, `runInstances`, `RunInstances.NamedRun`) and +6 mentioned. `hexRun`
+was already counted, which is why the def delta is six and not seven — measured by a
+constant walk over the environment, not predicted.
+
+`Bench.lean` is **not** in this section: nothing here touches a lane, and the
+single-pass figures in the section below are unchanged by it.
+
 ## 2026-11-20 — A single-pass varint, proved equal, and measured
 
 `basen-varint-radix` archived with its performance half deferred (`tasks.md`

@@ -43,6 +43,24 @@ the parameterisation is visible and finite rather than an unenumerated index.
   * `BaseN.Base32` — `A-Z2-7`, `=` padding (RFC 4648 §6)
   * `BaseN.Base64` — `A-Za-z0-9+/`, `=` padding (RFC 4648 §4)
 
+**The five fixed-width bases each carry a `Run` value, so the whole-input call is
+one shape.** `Run α` (`BaseN.Common`) is the value, `Run.decodeFull` is the call, and
+the five values are `BaseN.Base2.bitRun`, `BaseN.Base4.quartetRun`,
+`BaseN.Base8.octRun`, `BaseN.Base10.digRun` and `BaseN.Base16.hexRun` — each a
+one-line record over an `elem` and a `ConsumesByte` witness that base already
+proved, so no `Run` value adds a proof.  `Run.decodeFull r n s` has the same
+argument shape for all five (`{α : Type} → Run α → {n : Nat} → Bytes n →
+Option (List α)`).  The enumeration is `BaseN.RunInstances.runInstances`, asserted
+by `runInstances_names`, `runInstances_length` and `runInstances_members`, so a
+sixth-base addition or a dropped value fails the build rather than shortening the
+list silently.
+
+**That is five bases, not seven, and the sentence says five on purpose.**
+Base32/Base64 have no `Run` value: their element is `Codec (List UInt8)` and their
+whole-input decoder is a *composition* of a full-block run and a `≤ 1` terminal tail,
+which `Run α` describes only half of.  They keep their own `decodeFullB32` /
+`decodeFullB64` entries until that composition lands as a `Run` with an equality law.
+
 Every law is `[propext, Quot.sound]`-only.  There is no `BaseN.Bridge`, no
 strict per-format parser triple, and no bespoke per-base facade.
 -/
