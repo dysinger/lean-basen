@@ -61,6 +61,15 @@ whole-input decoder is a *composition* of a full-block run and a `≤ 1` termina
 which `Run α` describes only half of.  They keep their own `decodeFullB32` /
 `decodeFullB64` entries until that composition lands as a `Run` with an equality law.
 
+**The reason those two are outside the uniform entry is that they take no `Run`, not
+that their signatures differ.**  `decodeFullB64 : {n : Nat} → Bytes n →
+Option (List UInt8)` and the tail of `Run.decodeFull r n s` have the *same* argument
+shape; what the padded pair lacks is a value to pass.  An earlier revision gave
+"different shape" as the reason, which a `#check` refutes — the honest ground is that
+`runInstances` could not be homogeneous if it held both `UInt8`- and
+`List UInt8`-elemented values while the padded pair's decoder is not the inherited
+`Run.decodeFull` at all.
+
 Every law is `[propext, Quot.sound]`-only.  There is no `BaseN.Bridge`, no
 strict per-format parser triple, and no bespoke per-base facade.
 -/

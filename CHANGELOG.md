@@ -34,12 +34,26 @@ the completeness claim this file exists to prevent.
 
 **Mutation-tested, all four fail the build, none committed:**
 
-| mutation                                                               | caught by                                                           | message                                                                                                                                                                                                                                                       |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| delete `("oct", …)` from `runInstances`                                | `runInstances_names`, `runInstances_length`, `runInstances_members` | `List.map (fun p => p.1) runInstances` is not definitionally equal to `["bit", "quartet", "oct", "dig", "hex"]`; `runInstances.length` is not definitionally equal to `5`; ``Tactic `decide` proved that the proposition `4 < runInstances.length` is false`` |
-| rename `"oct"` → `"bogus"` (length and count unchanged)                | `runInstances_names` only                                           | the same not-definitionally-equal message, naming the expected literal — this is the case `runInstances_length` alone cannot catch                                                                                                                            |
-| substitute `hexRun` → `bitRun` at index 4 (names and length unchanged) | `runInstances_members` only                                         | `runInstances[4].snd = ⟨UInt8, Base16.hexRun⟩` expected, `rfl` has type `?m = ?m`                                                                                                                                                                             |
-| change the asserted length `5` → `6`                                   | `runInstances_length`                                               | `runInstances.length` is not definitionally equal to `6`                                                                                                                                                                                                      |
+| mutation                                                               | caught by                                                                                                                    | message                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| delete `("oct", …)` from `runInstances`                                | `runInstances_names`, `runInstances_length`, `runInstances_members`                                                          | `List.map (fun p => p.1) runInstances` is not definitionally equal to `["bit", "quartet", "oct", "dig", "hex"]`; `runInstances.length` is not definitionally equal to `5`; ``Tactic `decide` proved that the proposition `4 < runInstances.length` is false`` |
+| rename `"oct"` → `"bogus"` (length and count unchanged)                | `runInstances_names` only                                                                                                    | the same not-definitionally-equal message, naming the expected literal — this is the case `runInstances_length` alone cannot catch                                                                                                                            |
+| substitute `hexRun` → `bitRun` at index 4 (names and length unchanged) | **term construction** of `runInstances_members` — elaboration, `RunInstances.lean:106:23`; `_names` and `_length` stay green | `Application type mismatch: The argument rfl has type ?m = ?m but is expected to have type runInstances[4].snd = ⟨UInt8, Base16.hexRun⟩`                                                                                                                      |
+| change the asserted length `5` → `6`                                   | `runInstances_length`                                                                                                        | `runInstances.length` is not definitionally equal to `6`                                                                                                                                                                                                      |
+
+**One row's attribution was wrong and a reviewer caught it.** The substitution row
+above originally said the failure was caught _by_ `runInstances_members`. It is not:
+the law's proof term fails to elaborate, so the theorem is never created and no check
+over it runs — the failure is at line 106, at the `rfl` inside the proof. That is a
+real check (a mutated literal cannot be proved), but it is a _term-level_ one, and
+"caught by `runInstances_members`" attributes it to a law that did not fire.
+
+**And `runInstances_members` cannot catch a mutation made inside a `Run` value.** Editing
+`quartetRun`'s `elem` changes both the list entry and the named constant, because both
+read the same constant, so the `rfl` still holds. The law's discriminating power is a
+_substitution at a slot_, which is what the row records. Its docstring now says this
+explicitly; an earlier revision claimed "a mutation of any one value fails at the
+conjunct that names it", which is false.
 
 The three laws are `rfl` and each still reports `[propext, Quot.sound]` rather than
 "No axioms": the list is over a `Sigma` whose equality relates `Codec` values, so the

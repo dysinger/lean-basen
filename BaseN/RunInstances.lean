@@ -95,8 +95,17 @@ literal at each index rather than as a `∀` over the list, because the element 
 differ — `List.get` at a literal index lets the type be read off the literal, which
 a quantified statement cannot do without a per-entry `cases`.
 
-Each conjunct is a separate fact for a separate base, so a mutation of any one value
-(`elem := octElem` inside `quartetRun`, say) fails at the conjunct that names it. -/
+**What this law does and does not catch — stated precisely, because an earlier
+revision over-claimed it.** It fires when a list *slot* and the named constant beside
+it diverge: putting `bitRun` where `hexRun` belongs makes the literal at index 4 and
+the list entry at index 4 different values, and the `rfl` fails. It does **not**
+catch a mutation made *inside* a `Run` value — editing `quartetRun`'s `elem` changes
+the list entry and the named constant on the right-hand side **together**, since both
+read the same constant, so both sides stay equal and this law passes. Such a mutation
+is caught by `quartetRun`'s own proof obligations (the `ConsumesByte` witness is over
+the element it is given) and by the gate's footprint blocks, not here. The mutation
+that exercises this law is therefore a *substitution at a slot*, which is what the
+CHANGELOG records. -/
 theorem runInstances_members :
     (runInstances[0]'(by decide)).2 = ⟨UInt8, BaseN.Base2.bitRun⟩
   ∧ (runInstances[1]'(by decide)).2 = ⟨UInt8, BaseN.Base4.quartetRun⟩

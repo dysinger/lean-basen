@@ -49,8 +49,7 @@ gate's own universe is **744 = 689 + 55 allowlisted**. The 689 `BaseN` pinned
 footprints are 553 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
 (553 + 87 + 49 = 689), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
 `Classical.choice` appears nowhere. (Seven of the 30 new **`gatedNames`** entries report no
-axioms; the file carries a sixth axiom-free `#print` block for `varintRun.eq_def`, so
-"axiom-free blocks" and "axiom-free gated names" are two counts, not one.)
+axioms, so "axiom-free blocks" and "axiom-free gated names" are two counts, not one.)
 
 The 22 theorems added by §4 are the base32 §3.5 family: the 2/3/4-byte pad-bit
 lemmas, their block-level rejections, and the three whole-input rejections plus
@@ -59,13 +58,20 @@ coverage is not §3.5 coverage** — the gate says a law's *logic* is clean; tha
 *behaviour* is canonical is what §4's theorems now pin, and before §4 three of the
 four non-canonical tail shapes had neither.
 
-Adding a law therefore means adding its gate: the count above is checkable with
-`grep -c '^#print axioms' Axioms.lean` against a `grep` of the modules'
-`^theorem` lines, and a mismatch means a law landed un-gated. It is **693** today,
-against **676** `gatedNames` entries — the six extra are the compiler-emitted
-`eq_def` theorems for `digitTail`, `isDigits`, `strip`, `varintRun` and `natGroups`,
-which need a block for the *footprint* and an allowlist entry for the *partition*,
-so neither registry substitutes for the other. -/
+Adding a law therefore means adding its gate. It is **696** `#print axioms` blocks
+today against **689** `gatedNames` entries, and the **seven** extras decompose by
+cause: **3** are the `Codec.*` laws, which are outside this gate's namespace, and
+**4** are the compiler-emitted `eq_def` theorems for `digitTail`, `isDigits`, `strip`
+and `varintPass`, which need a block for the *footprint* **and** an allowlist entry
+for the *partition* — so neither registry substitutes for the other.
+
+**`varintRun.eq_def` and `natGroups.eq_def` are in the allowlist but carry no block**,
+and that is not an omission: both are in `generatedAuxAllowlist`, so `partition`
+accounts for them, and `#print axioms` on them would restate a fact the allowlist
+already records. An earlier revision of this paragraph named them among the extras
+and said "six", which neither the count (7) nor the block census (4 in-namespace)
+supported. Do not re-add them by counting allowlist entries against blocks: the two
+registries have different jobs and different sizes. -/
 
 /-- info: 'Codec.roundtrip' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
