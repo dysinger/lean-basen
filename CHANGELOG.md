@@ -7,6 +7,101 @@ the OpenSpec ledger in the sibling `lean-codec` repo
 (`openspec/changes/lean-basen/`) records the task-level detail, and `AGENTS.md`
 records the conventions.
 
+## 2026-11-24 — A strict numeral reader, beside the lax fold
+
+`basen-consumer-surface` §4. `BaseN/RadixCodec.lean` gains `isCanonical`, `isDigitsOnly`,
+`numeralText` and nine pinned laws. All nine are `[propext, Quot.sound]`-only.
+
+**`toNat` is unchanged.** It stays the lax fold: `toNat 10 "007" = some 7`. The reader
+is added **beside** it, never over it — folding the two together would make the lax
+path reject input it must accept.
+
+```lean
+def isCanonical (b : Nat) (ds : List UInt8) : Bool := decide (trimFor b ds = some ds)
+def isDigitsOnly (b : Nat) (ds : List UInt8) : Bool := isCanonical b ds && !ds.any isBlank
+def numeralText (b : Nat) (ds : List UInt8) : Option Nat :=
+  if isDigitsOnly b ds then toNat b ds else none
+```
+
+**The contract is the `some`-form**, not the plan's original biconditional:
+
+```lean
+theorem numeralText_spec {b : Nat} {ds : List UInt8} {n : Nat} :
+    numeralText b ds = some n ↔ isDigitsOnly b ds = true ∧ toNat b ds = some n
+```
+
+`numeralText b ds = toNat b ds ↔ trimFor b ds = some ds` is **false on `"007"`** (design
+D3): the right side is false because `trimFor 10 "007" = some [0x37] ≠ some "007"`, so
+the biconditional holds only by both sides happening to be false — and it breaks outright
+on `" 7"`. The `some`-form names the number produced, which an `isSome` form cannot.
+
+**A plan defect, found by measurement rather than by asking.** `design.md` D3's
+parenthetical said `"007"` "**IS** canonical under `trimFor`", and `tasks.md` §4.2 listed
+`isCanonical 10 "007" = true` and `isCanonical 10 " 7" = true`. All three are false —
+of `isCanonical`'s own definition _and_ of the live spec, whose "Three spellings are one
+value" scenario names `"007"` as a **variation presented** whose canonical numeral is
+`"7"`. Measured:
+
+```
+#eval trimFor 10 (bs "007")                        -- some [55]
+#eval (trimFor 10 (bs "007") == some (bs "007"))    -- false
+#eval isCanonical 10 (bs "007")                     -- false
+#eval isDigitsOnly 10 (bs "007")                    -- false
+#eval isDigitsOnly 10 (bs " 7")                     -- false
+#eval isDigitsOnly 10 (bs "7")                      -- true
+```
+
+`README.md`'s `[S7]` says the same thing in the same words — the quotient **reifies a
+canonical representative**, so a canonical form is a fixed point of the normaliser and a
+spelling that collapses into it is not one. The definition, `[S7]` and the spec agree;
+the two expectations did not, and the expectations were the thing that was wrong. The
+four literal witnesses now carry `isCanonical 10 "007" = false` with the reason in
+their docstrings.
+
+**The fork, stated without a ranking.** Neither predicate is "stricter" than the other —
+`isCanonical` answers "is this the quotient's representative?", `isDigitsOnly` answers
+"is it the representative, spelled from the alphabet only?". `basen`'s quotient says
+`"  7"` denotes `7` (and `trimFor` proves it); a wire format's grammar says a blank is
+not a digit. Both are right about what they are asked, and the relation between them is
+the one-directional `isDigitsOnly_implies_isCanonical` — a converse would be false.
+
+**Why not an `Iso`, and why the name does not mention RFC 3986.** Not an `Iso`: the
+reader is not injective on raw syntax (`"007"` has no image), so its inverse law would be
+the lax law plus a guard — weaker than `numeralIso`, which is already proved. And the
+predicate is named for what it is rather than after a URI grammar: `isCanonical` already
+rejects `"010"` (`trimFor 10 "010"` collapses to `"10"`), and "no whitespace in a
+dec-octet" is a fact about RFC 3986's own production, which belongs to `lean-ip` when it
+_chooses_ this predicate — not to a package that implements RFC 4648 plus its own
+base-2/4/8/10 specs.
+
+**Mutation-tested, both fail the build, neither committed:** changing `numeralText`'s body
+to `toNat b ds` (the fall-through the reader exists to prevent) breaks `numeralText_spec`
+and three of the four literal witnesses; deleting `numeralText_spec` from `gatedNames`
+fails three gate arms naming it.
+
+**Green at** (quoted from `nix develop --command lake build`, this commit):
+
+```
+info: basen axiom gate: 0 definitions dropped by the name classifier, all reason-recorded (52 listed)
+info: basen axiom gate: 10 def-name patterns, each matching a recorded declaration
+info: basen axiom gate: 704 pinned + 60 allowlisted = 764 of 764 public theorems (0 explicit exclusion(s))
+info: basen axiom gate: 764 public theorems partitioned, 704 pinned and 60 allowlisted
+info: basen axiom gate: header numbers verified (764 = 704 + 60); prose paragraph says 707 pins = 704 BaseN + 3 Codec
+info: basen axiom gate: 187 public definitions covered, 169 mentioned and 18 allowlisted (mention proxy)
+info: basen axiom gate: native_decide stated count verified (12 uses in Bench.lean, all bench-lane, none in the gate)
+info: basen axiom gate: stated footprints verified against the environment (45 claim site(s))
+Build completed successfully (31 jobs).
+```
+
+The theorem gate moved `755 = 695 + 60` → `764 = 704 + 60` (+9 laws) and the def table
+`184 = 166 + 18` → `187 = 169 + 18` (+3 defs: `isCanonical`, `isDigitsOnly`,
+`numeralText`, all three _mentioned_ by gated theorem types, so nothing new on the
+allowlist). Footprints `559 + 87 + 49 = 695` → `568 + 87 + 49 = 704`: +9
+`[propext, Quot.sound]`, **+0 axiom-free** — every new law is `decide`, `rfl`, `simp` or
+a short rewrite, and every one reports `[propext, Quot.sound]`.
+
+`Bench.lean` is untouched: nothing here is a performance claim.
+
 ## 2026-11-24 — `RunThenTail`: the padded pair's own run shape, proved equal to the committed decoders
 
 `basen-consumer-surface` §3. §1–§2 (the five `Run` values and their enumeration) are

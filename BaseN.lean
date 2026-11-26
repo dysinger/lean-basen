@@ -35,6 +35,38 @@ surface**, and that surface still has no dispatch index; `numeralIso` at each
 radix is enumerated from one list in `BaseN.RadixTie.radixInstances` precisely so
 the parameterisation is visible and finite rather than an unenumerated index.
 
+**Two predicates over a numeral's spelling, and a strict reader that uses the second.**
+`BaseN.RadixCodec` carries `isCanonical`, `isDigitsOnly` and `numeralText`.
+
+* `isCanonical b ds := trimFor b ds = some ds` — the quotient's **image**: `ds` is
+already the canonical representative, a fixed point of the normaliser.
+* `isDigitsOnly b ds` — `isCanonical` **and** no blank byte: canonical, and spelled
+from the alphabet only. `isDigitsOnly_implies_isCanonical` is the one-directional
+relation between them.
+* `numeralText b ds` — the number, or `none`. Contract: `numeralText b ds = some n ↔
+isDigitsOnly b ds = true ∧ toNat b ds = some n`.
+
+**The fork, stated plainly rather than ranked.** The quotient **absorbs** leading
+zeros and leading blanks: `trimFor 10 "007"` and `trimFor 10 "  7"` both reach
+`some [0x37]`. So `"007"` and `"  7"` are *variations that reach* the canonical form,
+not canonical forms themselves — `isCanonical 10 "007" = false` and
+`isCanonical 10 " 7" = false`, because neither is a fixed point. The strict reader
+accepts **neither**. `"007"` because it is not the representative, `" 7"` because it
+is not the representative *and* because it carries a blank.
+
+**Neither predicate is "stricter" than the other — they are different predicates**
+answering different questions, which is why they have different names. `basen`'s
+quotient says `"  7"` denotes `7` (leading whitespace is information-free variation,
+and `trimFor` proves it); a wire format's grammar says a blank is not a digit. Both are
+right about what they are asked. `numeralText` takes `isDigitsOnly` because that is
+the conservative default a text parser wants, and a consumer that needs the lax
+reading calls `toNat` — the fold is **unchanged**, so nothing that used to accept
+`"007"` stopped.
+
+**`toNat` is not overridden, and that is deliberate.** Folding the reader and the fold
+into one function would make the lax path reject input it must accept; the reader is
+added beside it.
+
   * `BaseN.Base2`  — one bit per `0`/`1` char, 8 chars per byte, MSB-first
   * `BaseN.Base4`  — one quartet per `0`-`3` char, 4 chars per byte
   * `BaseN.Base8`  — octal, 3 digits per byte (RFC-adjacent, no padding)
