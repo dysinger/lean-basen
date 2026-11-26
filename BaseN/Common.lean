@@ -507,6 +507,61 @@ def rel (r : Run α) : List α → (n : Nat) → Bytes n → Prop :=
 
 end Run
 
+/-! ## The second run shape (`RunThenTail`)
+
+`Run` describes **unbounded repetition and nothing else**: its decoder is
+`Codec.decodeFull r.elem r.step n s`, whose codomain is `Option (List α)`.  For an
+element of type `List UInt8` that is `Option (List (List UInt8))` — **a list of
+blocks** — while every base in this package decodes whole input to
+`Option (List UInt8)`.  So a `Run` **cannot** carry the padded pair's whole-input
+decoder: the type says so, before any question of spelling arises.
+
+A structure *extending* `Run` inherits that projection and does not help (proved by
+`rfl` in `basen-consumer-surface`'s probe).  Overriding it would mean overriding
+`decodeFull`, `encode` **and** `rel` — three of the four interpretations — after which
+the value is a different type wearing `Run`'s constructor.
+
+So the composition gets its own value: a full-block element and its witness, then a
+terminal tail and its witness, then the tail's arity bound.  Its `decodeFull` **is**
+the composition by definition, which is what lets each instantiation prove
+*equality* with the committed `decodeFullB32`/`decodeFullB64` by `rfl` rather than by
+restating it.
+
+**The fields are flattened on purpose.**  A first attempt held the block layer as a
+nested `blocks : Run α` field; the projections then do not reduce, and both
+`decodeFull r.blocks` and `decodeFull r.tail` fail to close.  Holding `elem` and `step`
+directly is what makes the `rfl` go through — do not "tidy" this into a nested field. -/
+structure RunThenTail (α : Type) where
+  /-- The full-block (full-width) element description. -/
+  elem : Codec α
+  /-- The productivity witness for the block layer. -/
+  step : ConsumesByte elem
+  /-- The terminal tail: the bounded remainder element. -/
+  tail : Codec α
+  /-- The productivity witness for the tail. -/
+  htail : ConsumesByte tail
+  /-- The tail holds at most this many elements. -/
+  arity : Nat
+
+namespace RunThenTail
+
+/-- The whole-input decoder: the full-block run followed by the terminal tail,
+flattened, with the tail bounded by `arity`.  For `α := List UInt8` this is
+`Option (List UInt8)` — the codomain `Run.decodeFull` cannot give. -/
+def decodeFull (r : RunThenTail (List UInt8)) {n : Nat} (s : Bytes n) : Option (List UInt8) :=
+  List.head? ((decodeRepeat r.elem r.step n s).filterMap fun p =>
+    match Codec.decodeFull r.tail r.htail p.2.remaining p.2.bytes with
+    | some ts => if ts.length ≤ r.arity then some (p.1.flatten ++ ts.flatten) else none
+    | none => none)
+
+/-- The encoder: the full-block repetition encoder.  (The tail is the encoder's
+business at the base level — `encodeB32`/`encodeB64` — so this is the block layer,
+exactly as `Run.encode` is.) -/
+def encode (r : RunThenTail α) (xs : List α) : Option (Sigma fun n => Bytes n) :=
+  encodeRepeat r.elem xs
+
+end RunThenTail
+
 /-! ## The prefix-transport lemma (full-block run + terminal tail)
 
 The whole-input roundtrip of the padded bases (32/64) composes the *full-block

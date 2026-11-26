@@ -1277,6 +1277,25 @@ def decodeFullB32 {n : Nat} (s : Bytes n) : Option (List UInt8) :=
         if tail.length ≤ 1 then some (blocks.flatten ++ tail.flatten) else none
     | none => none)
 
+/-- The base32 value in the package's second run shape: full-block element + witness,
+terminal tail + witness, and the `≤ 1` tail commitment.  `RunThenTail.decodeFull`
+is this value's whole-input decoder and is **proved equal** to `decodeFullB32`
+(`b32ThenTail_decodeFull`, `rfl`) — one implementation, two names. -/
+def b32ThenTail : RunThenTail (List UInt8) :=
+  { elem := b32BlockElem,
+    step := b32BlockConsumesByte,
+    tail := b32TailElem,
+    htail := b32TailConsumesByte,
+    arity := 1 }
+
+/-- **The base32 entry is the committed decoder, not a twin.** The composition is
+the definition on both sides, so this is `rfl`.  The base32 literal is **not** the
+base64 one: the two bases pad at different widths, so the twins share a proof
+*shape* and never its constants. -/
+theorem b32ThenTail_decodeFull :
+    ∀ (n : Nat) (s : Bytes n), RunThenTail.decodeFull b32ThenTail s = decodeFullB32 s := by
+  intro n s; rfl
+
 /-- Split a byte list into full 5-byte blocks plus a terminal 0–4-byte tail. -/
 def b32Split : List UInt8 → (List (List UInt8) × List UInt8)
   | [] => ([], [])

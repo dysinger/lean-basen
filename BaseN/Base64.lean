@@ -874,6 +874,25 @@ def decodeFullB64 {n : Nat} (s : Bytes n) : Option (List UInt8) :=
         if tail.length ≤ 1 then some (blocks.flatten ++ tail.flatten) else none
     | none => none)
 
+/-- The base64 value in the package's second run shape: full-block element + witness,
+terminal tail + witness, and the `≤ 1` tail commitment.  `RunThenTail.decodeFull`
+is this value's whole-input decoder and is **proved equal** to `decodeFullB64`
+(`b64ThenTail_decodeFull`, `rfl`) — one implementation, two names. -/
+def b64ThenTail : RunThenTail (List UInt8) :=
+  { elem := b64BlockElem,
+    step := b64BlockConsumesByte,
+    tail := b64TailElem,
+    htail := b64TailConsumesByte,
+    arity := 1 }
+
+/-- **The base64 entry is the committed decoder, not a twin.** The composition is
+the definition on both sides, so this is `rfl` — and that is the point: a consumer
+holding `b64ThenTail` is reading `decodeFullB64`, the function every rejection law
+in this module is stated over. -/
+theorem b64ThenTail_decodeFull :
+    ∀ (n : Nat) (s : Bytes n), RunThenTail.decodeFull b64ThenTail s = decodeFullB64 s := by
+  intro n s; rfl
+
 /-- Split a byte list into full 3-byte blocks plus a terminal 0/1/2-byte tail. -/
 def b64Split : List UInt8 → (List (List UInt8) × List UInt8)
   | [] => ([], [])
