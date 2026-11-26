@@ -7,6 +7,104 @@ the OpenSpec ledger in the sibling `lean-codec` repo
 (`openspec/changes/lean-basen/`) records the task-level detail, and `AGENTS.md`
 records the conventions.
 
+## 2026-11-24 — `RunThenTail`: the padded pair's own run shape, proved equal to the committed decoders
+
+`basen-consumer-surface` §3. §1–§2 (the five `Run` values and their enumeration) are
+the section below; §4's strict numeral reader is separate and did not land here. The
+OpenSpec delta lives in `../lean-codec/openspec/changes/basen-consumer-surface/`.
+
+**Shape (b) — a `Run`-shaped value for the padded pair — was FALSIFIED, and by the
+types rather than by preference.** `Run.decodeFull` is `Codec.decodeFull r.elem
+r.step`, codomain `Option (List α)`. The padded bases' element is `Codec (List
+UInt8)`, so a `Run (List UInt8)`'s whole-input decoder is **`Option (List (List
+UInt8))`** — a list of blocks — while `decodeFullB64 : {n : Nat} → Bytes n →
+Option (List UInt8)` returns a byte list. A structure _extending_ `Run` inherits the
+projection unchanged (proved by `rfl` in the change's probe); overriding it would mean
+overriding `decodeFull`, `encode` **and** `rel`, after which the value is a different
+type wearing `Run`'s constructor.
+
+**What landed instead: `BaseN.Common.RunThenTail`, shape (a).** `elem`, `step`, `tail`,
+`htail`, `arity` — **flattened**, not a nested `blocks : Run α` field. A first attempt
+held the block layer as a nested `Run` and the projections then do not reduce, so
+neither `decodeFull r.blocks` nor `decodeFull r.tail` closes; flattening is what makes
+the equality proofs go through. `RunThenTail.decodeFull` is the composition by
+definition and returns `Option (List UInt8)` for `α = List UInt8`. `Common.Run` itself
+was **not** edited.
+
+**Two values and two equality laws, each `rfl` — one line of proof apiece:**
+
+```lean
+theorem b64ThenTail_decodeFull :
+    ∀ (n : Nat) (s : Bytes n), RunThenTail.decodeFull b64ThenTail s = decodeFullB64 s := by
+  intro n s; rfl
+```
+
+with the base32 twin against `decodeFullB32`. Both report `[propext, Quot.sound]`.
+**Proof size: `intro n s; rfl` — one tactic line, per base, no helper lemmas.** Because
+the composition _is_ the definition on both sides, a consumer holding `b64ThenTail` is
+reading `decodeFullB64` itself, not a twin that could drift from it.
+
+**The equality is not vacuous, and the mutation measures it.** Flipping
+`b64ThenTail`'s `arity` from `1` to `2` makes `b64ThenTail_decodeFull` fail at
+`Base64.lean:894` with `Tactic 'rfl' failed: The left-hand side b64ThenTail.decodeFull
+s is not definitionally equal to the right-hand side decodeFullB64 s`. The two sides
+are separate definitions whose bodies coincide; change one and the `rfl` refuses.
+
+**The enumeration is now two asserted lists, and a cross-list law pays for it.**
+`BaseN/RunInstances.lean` already carried `runInstances` (five `Run`). It now also
+carries `runThenTailInstances : List (String × RunThenTail (List UInt8))` with
+`_names`, `_length` (`= 2`) and `_members`, mirroring the five-list's three laws, and
+`allInstances_cover` asserting the two name lists are **disjoint** and that their
+concatenation **equals** the literal seven (`["bit", "quartet", "oct", "dig",
+"hex", "b32", "b64"]`). `NamedRunThenTail` needed `Type 1`, not `Type` —
+`RunThenTail` bundles `Codec` values — the same reason `NamedRun` did in §2.
+
+**One defect found while writing it: `Perm` leaks `Classical.choice`.** The first
+draft of `allInstances_cover` stated coverage as `(runNames ++ runThenTailNames).Perm
+[...]`. `decide` closes it, and the result reports `[propext, **Classical.choice**,
+Quot.sound]` — the dependent-inductive-over-a-list shape this repo's `Classical.choice`
+trap catalogue records. Replaced with the concatenation equality, which has the same
+force (and additionally pins the order, as `radixInstances_radices` does) and is
+`[propext, Quot.sound]`-only. Measured on the very law before it shipped.
+
+**Mutation-tested, all three fail the build, none committed:**
+
+| mutation                                                  | caught by                                                                    |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| delete the `("b32", …)` entry from `runThenTailInstances` | `_names`, `_length`, `_members` (term construction) and `allInstances_cover` |
+| change the asserted `_length` `2` → `3`                   | `runThenTailInstances_length`                                                |
+| remove `"b64"` from the cross-list expected set           | `allInstances_cover` (`decide` proved the proposition false)                 |
+
+Deleting the b32 entry is the case that would have been silent under one list updated
+in the same edit — `_members`' remaining conjunct is still true and an editor changing
+the literal to `1` would take the whole claim away. The cross-list law is what stops it.
+
+**Green at** (quoted from `nix develop --command lake build`, this commit):
+
+```
+info: basen axiom gate: 0 definitions dropped by the name classifier, all reason-recorded (52 listed)
+info: basen axiom gate: 10 def-name patterns, each matching a recorded declaration
+info: basen axiom gate: 695 pinned + 60 allowlisted = 755 of 755 public theorems (0 explicit exclusion(s))
+info: basen axiom gate: 755 public theorems partitioned, 695 pinned and 60 allowlisted
+info: basen axiom gate: header numbers verified (755 = 695 + 60); prose paragraph says 698 pins = 695 BaseN + 3 Codec
+info: basen axiom gate: 184 public definitions covered, 166 mentioned and 18 allowlisted (mention proxy)
+info: basen axiom gate: native_decide stated count verified (12 uses in Bench.lean, all bench-lane, none in the gate)
+info: basen axiom gate: stated footprints verified against the environment (45 claim site(s))
+Build completed successfully (31 jobs).
+```
+
+The theorem gate moved `744 = 689 + 55` → `755 = 695 + 60` (+6 pinned: the two
+`_decodeFull` equalities and the four enumeration laws; +5 allowlisted: the five
+`RunThenTail` compiler-emitted/field-projection theorems) and the def table
+`173 = 157 + 16` → `184 = 166 + 18`. The footprint distribution moved
+`555 + 87 + 49 = 691` → `559 + 87 + 49 = 695`: the four new laws are all `rfl` or
+`decide` over structures and all four report `[propext, Quot.sound]`, so the axiom-free
+bucket is **+0** — the same lesson §1–§2 recorded, measured again.
+
+Every number above came from the build in this commit. The §1–§2 section that follows
+quotes the gate as it stood _then_ (`744 = 689 + 55`); it is history, not the current
+line.
+
 ## 2026-11-24 — Five `Run` values, and an enumeration that cannot shrink silently
 
 `basen-consumer-surface` §1–§2 (the change's own hard stop; §3's composed

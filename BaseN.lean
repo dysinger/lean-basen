@@ -11,8 +11,8 @@ decoded and encoded by the single `Codec.decode`/`Codec.encode` operations,
 "only the codec changes."
 
 Each base is a `Codec` value (fixed-width `Codec UInt8`, padded a full-block
-`Run` + terminal-tail composition `iso`-ed to `B32`/`B64`), decoded/encoded by the
-*uniform* `Codec` operations:
+repetition + terminal-tail composition `iso`-ed to `B32`/`B64`), decoded/encoded by
+the *uniform* `Codec` operations:
 
   * `Codec.decodeFull hexElem hexConsumesByte n s` / `encodeHex bs`
   * `decodeFullB64 s` / `encodeB64 bs` / `decodeFullB32 s` / `encodeB32 bs`
@@ -43,32 +43,48 @@ the parameterisation is visible and finite rather than an unenumerated index.
   * `BaseN.Base32` — `A-Z2-7`, `=` padding (RFC 4648 §6)
   * `BaseN.Base64` — `A-Za-z0-9+/`, `=` padding (RFC 4648 §4)
 
-**The five fixed-width bases each carry a `Run` value, so the whole-input call is
-one shape.** `Run α` (`BaseN.Common`) is the value, `Run.decodeFull` is the call, and
-the five values are `BaseN.Base2.bitRun`, `BaseN.Base4.quartetRun`,
-`BaseN.Base8.octRun`, `BaseN.Base10.digRun` and `BaseN.Base16.hexRun` — each a
-one-line record over an `elem` and a `ConsumesByte` witness that base already
-proved, so no `Run` value adds a proof.  `Run.decodeFull r n s` has the same
-argument shape for all five (`{α : Type} → Run α → {n : Nat} → Bytes n →
-Option (List α)`).  The enumeration is `BaseN.RunInstances.runInstances`, asserted
-by `runInstances_names`, `runInstances_length` and `runInstances_members`, so a
-sixth-base addition or a dropped value fails the build rather than shortening the
-list silently.
+**All seven bases carry a named whole-input value, in one of two shapes — and the
+shape is chosen by the base, not by taste.** `Run α` (`BaseN.Common`) bundles an
+element and its `ConsumesByte` witness; `Run.decodeFull r n s` is the call. The five
+fixed-width bases each carry one: `BaseN.Base2.bitRun`, `BaseN.Base4.quartetRun`,
+`BaseN.Base8.octRun`, `BaseN.Base10.digRun`, `BaseN.Base16.hexRun` — each a one-line
+record over an `elem` and a witness that base already proved, so no `Run` value adds
+a proof.
 
-**That is five bases, not seven, and the sentence says five on purpose.**
-Base32/Base64 have no `Run` value: their element is `Codec (List UInt8)` and their
-whole-input decoder is a *composition* of a full-block run and a `≤ 1` terminal tail,
-which `Run α` describes only half of.  They keep their own `decodeFullB32` /
-`decodeFullB64` entries until that composition lands as a `Run` with an equality law.
+The padded pair carries the package's **second** shape, `RunThenTail`
+(`BaseN.Common`): a full-block element + witness, a terminal tail + witness, and the
+tail's arity bound, with `RunThenTail.decodeFull` the block-run-plus-tail
+composition. The two values are `BaseN.Base32.b32ThenTail` and
+`BaseN.Base64.b64ThenTail`.
 
-**The reason those two are outside the uniform entry is that they take no `Run`, not
-that their signatures differ.**  `decodeFullB64 : {n : Nat} → Bytes n →
-Option (List UInt8)` and the tail of `Run.decodeFull r n s` have the *same* argument
-shape; what the padded pair lacks is a value to pass.  An earlier revision gave
-"different shape" as the reason, which a `#check` refutes — the honest ground is that
-`runInstances` could not be homogeneous if it held both `UInt8`- and
-`List UInt8`-elemented values while the padded pair's decoder is not the inherited
-`Run.decodeFull` at all.
+**Why the padded pair is not a `Run` — the codomain, and it is a fact about the
+types.** `Run.decodeFull` is `Codec.decodeFull r.elem r.step`, whose codomain is
+`Option (List α)`; for `α = List UInt8` that is **`Option (List (List UInt8))`**, a
+list of blocks, while every base in this package decodes whole input to
+`Option (List UInt8)`. No spelling of the call fixes that, and a structure *extending*
+`Run` inherits the projection unchanged. `RunThenTail.decodeFull` gives
+`Option (List UInt8)` because the composition is its definition.
+
+**Two earlier revisions of this paragraph were wrong, in two different directions,
+and both are recorded because each was caught by a command.** The first gave "they
+keep their own `decodeFullB32`/`B64` entries" — which is no longer true. The second
+gave "different shape" as the reason, which a `#check` refutes:
+`decodeFullB64 : {n : Nat} → Bytes n → Option (List UInt8)` and the tail of
+`Run.decodeFull r n s` have the *same* argument shape. The difference is the
+**codomain** of the whole-input decoder, stated above.
+
+**The padded pair's entry is the committed decoder, not a twin.**
+`b32ThenTail_decodeFull` and `b64ThenTail_decodeFull` prove `RunThenTail.decodeFull
+b32ThenTail s = decodeFullB32 s` and its base64 twin — both by `rfl`, because the
+composition is the definition on both sides — so a consumer holding the value is
+reading the very function every rejection law in those modules is stated over.
+
+**Every base is enumerated, in two asserted lists.** `BaseN.RunInstances.runInstances`
+(five, `Run`), `BaseN.RunInstances.runThenTailInstances` (two, `RunThenTail`), each
+with `_names`, `_length` and `_members`; and `allInstances_cover` asserts the two
+name lists are **disjoint** and together are exactly the seven. So a base added
+without a value, a value dropped, or a base counted in both lists all fail the build
+rather than shortening an enumeration silently.
 
 Every law is `[propext, Quot.sound]`-only.  There is no `BaseN.Bridge`, no
 strict per-format parser triple, and no bespoke per-base facade.
