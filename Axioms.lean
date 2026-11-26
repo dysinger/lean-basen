@@ -42,12 +42,12 @@ So every number below is now checked against the environment by `headerNumbers`,
 three separate claims: the pin total, its `BaseN`/`Codec` split, and the footprint
 distribution's three-way split. If this paragraph drifts, the build names the figure.
 
-The file carries **692 pins**: **689** are `BaseN.*` laws and **3** are `Codec.*`
+The file carries **694 pins**: **691** are `BaseN.*` laws and **3** are `Codec.*`
 (`roundtrip`, `bidir`, `decode_spec`) — the *dependency's* laws, pinned for discipline
 and outside this repo's own universe. `publicTheorems` walks only `BaseN`, so the
-gate's own universe is **744 = 689 + 55 allowlisted**. The 689 `BaseN` pinned
-footprints are 553 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
-(553 + 87 + 49 = 689), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
+gate's own universe is **751 = 691 + 60 allowlisted**. The 691 `BaseN` pinned
+footprints are 555 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
+(555 + 87 + 49 = 691), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
 `Classical.choice` appears nowhere. (Seven of the 30 new **`gatedNames`** entries report no
 axioms, so "axiom-free blocks" and "axiom-free gated names" are two counts, not one.)
 
@@ -58,8 +58,8 @@ coverage is not §3.5 coverage** — the gate says a law's *logic* is clean; tha
 *behaviour* is canonical is what §4's theorems now pin, and before §4 three of the
 four non-canonical tail shapes had neither.
 
-Adding a law therefore means adding its gate. It is **696** `#print axioms` blocks
-today against **689** `gatedNames` entries, and the **seven** extras decompose by
+Adding a law therefore means adding its gate. It is **698** `#print axioms` blocks
+today against **691** `gatedNames` entries, and the **seven** extras decompose by
 cause: **3** are the `Codec.*` laws, which are outside this gate's namespace, and
 **4** are the compiler-emitted `eq_def` theorems for `digitTail`, `isDigits`, `strip`
 and `varintPass`, which need a block for the *footprint* **and** an allowlist entry
@@ -1616,15 +1616,16 @@ the `BaseN` namespace:
 
 | side | count |
 | --- | --- |
-| public theorems in the `BaseN` namespace | **744** |
-| pinned by a `#guard_msgs` above (`gatedNames`) | **689** |
-| allowlisted (`generatedAuxAllowlist`) | **55** |
+| public theorems in the `BaseN` namespace | **751** |
+| pinned by a `#guard_msgs` above (`gatedNames`) | **691** |
+| allowlisted (`generatedAuxAllowlist`) | **60** |
 | un-gated and unlisted | **0** |
 
-744 = 689 + 55, with no third route. Of the 55 allowlisted, **46** are the ones the
+751 = 691 + 60, with no third route. Of the 60 allowlisted, **46** are the ones the
 suffix classifier drops (`*.inj` ×9, `*.injEq` ×9, `*.sizeOf_spec` ×11, `*.eq_def`
-×17) and **9** are the hand-reviewed ones that the classifier does *not* match
-(`brecOn.eq` ×2, `*.go` ×6, `Run.step`) — the `*.go` helpers are the trap, since
+×17) and **14** are the hand-reviewed ones that the classifier does *not* match
+(`brecOn.eq` ×2, `*.go` ×6, `Run.step`, `RunThenTail.step`/`htail` ×2,
+`RunThenTail.mk.inj`/`injEq`/`sizeOf_spec` ×3) — the `*.go` helpers are the trap, since
 `.go` is not in the suffix list, so they land on the kept side and only `partition`
 catches them.
 
@@ -1640,21 +1641,21 @@ is how this package carried eight dead public `Run` values (`bitRun`, `quartetRu
 
 | side | count |
 | --- | --- |
-| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **173** |
-| named by a gated theorem's type — *mentioned* | **157** |
-| `definitionSurfaceAllowlist` | **16** |
+| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **180** |
+| named by a gated theorem's type — *mentioned* | **162** |
+| `definitionSurfaceAllowlist` | **18** |
 | silent | **0** |
 
-173 = 157 + 16. The middle row is a **mention proxy**: it says no public definition
+180 = 162 + 18. The middle row is a **mention proxy**: it says no public definition
 is covered by *silence*, not that it has a characterised law, and it can be satisfied
-vacuously. The **16** allowlisted, decomposed by cause (counted from the list, not
+vacuously. The **18** allowlisted, decomposed by cause (counted from the list, not
 recalled):
 
 | cause | count | entries |
 | --- | --- | --- |
 | `Iso`-law-as-field, no theorem names it | **9** | the seven `*BlockIso` values, `b32TailIso`, `b64TailIso` |
 | law stated in an unfolded form | **2** | `bitsOf`, `quartetsOf` |
-| `Run` part-functions | **3** | `Run.decode`, `Run.encode`, `Run.rel` |
+| `Run` part-functions and fields | **5** | `Run.decode`, `Run.encode`, `Run.rel`, `RunThenTail.arity`, `RunThenTail.encode` |
 | numeral-layer values | **2** | `numeralIso`, `isNumeral` |
 
 Reasons are in place at each entry. **Nothing ever goes on the allowlist while dead** —
@@ -1674,16 +1675,22 @@ law obligation, and §3.2's ties already constrain these blocks where it counts.
 
 The 3 `Codec.*` pins (roundtrip/bidir/decode_spec) are the dependency's laws and lie
 *outside* this namespace — pinned for discipline, not partitioned, which is why
-`grep -c '^#print axioms'` reports **696** against `gatedNames`' **689** — the seven
+`grep -c '^#print axioms'` reports **698** against `gatedNames`' **691** — the seven
 `RadixCodec`/`Varint` `eq_def` blocks measure footprints of names `gatedNames` cannot hold.
 
-(All six figures in the two tables moved by the same commit — `basen-consumer-surface`
-§1–§2: four `Run` values, the `RunInstances` list, and its three laws. The three laws are
-`rfl` and each still reports `[propext, Quot.sound]` — the list is over a `Sigma` whose
-equality relates `Codec` values, so the literal comparison does not come out axiom-free.
-Hence the `[propext, Quot.sound]` bucket is **+3** and the axiom-free bucket **+0**: a
-`rfl` over a structure is not the same claim as a `rfl` over a `Nat`, and the arithmetic
-here is the measurement of that.)
+(All six figures in the two tables moved again by `basen-consumer-surface` §3, which added
+two pinned laws (`b32ThenTail_decodeFull`, `b64ThenTail_decodeFull`), five allowlisted
+`RunThenTail` theorems, and six defs — the structure's projections, `arity` and `encode`.
+Both laws are `rfl` and both report `[propext, Quot.sound]`, so the `[propext,
+Quot.sound]` bucket is **+2** and the axiom-free bucket **+0** — the same arithmetic the
+§1–§2 parenthetical records below, for the same reason.)
+
+The §1–§2 landing moved all six figures too — four `Run` values, the `RunInstances` list,
+and its three laws. The three laws are `rfl` and each still reports `[propext,
+Quot.sound]` — the list is over a `Sigma` whose equality relates `Codec` values, so the
+literal comparison does not come out axiom-free. Hence the `[propext, Quot.sound]` bucket
+is **+3** and the axiom-free bucket **+0**: a `rfl` over a structure is not the same claim
+as a `rfl` over a `Nat`, and the arithmetic here is the measurement of that.
 
 **Both figures in that sentence are asserted** (R7-06, `codec-audit-round-six` §2.2).
 It previously said "440 against 437", and asserting only one of the pair had left
@@ -1845,7 +1852,13 @@ def derivedDefAllowlist : Array Name := #[
   `BaseN.Common.Run.mk.noConfusion,
   `BaseN.Common.Run.noConfusion,
   `BaseN.Common.Run.noConfusionType,
-  `BaseN.Common.Run.recOn
+  `BaseN.Common.Run.recOn,
+  `BaseN.Common.RunThenTail.casesOn,
+  `BaseN.Common.RunThenTail.ctorIdx,
+  `BaseN.Common.RunThenTail.mk.noConfusion,
+  `BaseN.Common.RunThenTail.noConfusion,
+  `BaseN.Common.RunThenTail.noConfusionType,
+  `BaseN.Common.RunThenTail.recOn
 ]
 
 /-- Every public `BaseN` `def` **before** any name-based declination — the universe
@@ -1945,6 +1958,17 @@ def definitionSurfaceAllowlist : Array Name := #[
   -- because it is the reader-facing form of the question "does this spelling name a
   -- number?", and deleting it would push callers back to `.isSome` on an `Option`.
   `BaseN.RadixCodec.isNumeral,
+  -- **`RunThenTail`'s two remaining public members, and the reasons are the same two
+  -- shapes as above.** `RunThenTail.arity` is a plain `Nat` field: the tail's bound,
+  -- named by no gated theorem because the theorems state the composed *decoder*
+  -- (`b32ThenTail_decodeFull`, `b64ThenTail_decodeFull`) rather than the field. Its
+  -- content is not free, though — flipping it from 1 to 2 refutes both laws, measured.
+  -- `RunThenTail.encode` is the block-layer encoder, the exact analogue of
+  -- `Run.encode` above: its content *is* `encodeRepeat elem`, which the base modules
+  -- gate (`encodeB64`, `encodeB32`). Neither is dead; both are reachable from a
+  -- consumer holding one of the two values.
+  `BaseN.Common.RunThenTail.arity,
+  `BaseN.Common.RunThenTail.encode,
   -- **The four fixed-width `Run` values are NOT here, and the first draft had them
   -- here.** They were written as allowlist entries with a reason, and the gate's
   -- `both` arm refused them by name: `BaseN.RunInstances.runInstances_members`
@@ -1988,7 +2012,9 @@ entries are grouped by suffix at the end; the 9 hand-reviewed ones come first):
 * **`Run.step`** — a `Prop`-valued **structure field projection**: the
   `ConsumesByte elem` productivity witness a caller *supplies* to `Run`, not a
   theorem about it. Same shape as `Iso.MeasureDecreases.dec` in `lean-codec`, where
-  the obligation's *satisfiability* is the law and the projection itself is not. -/
+  the obligation's *satisfiability* is the law and the projection itself is not.
+* **`RunThenTail.step`/`htail` (×2)** — the same shape, on the second run structure:
+  the two `ConsumesByte` witnesses its value carries, supplied rather than proved. -/
 def generatedAuxAllowlist : Array Name := #[
 
 -- **`brecOn.eq` (×2)** — the recursion equation Lean derives for `B32.brecOn` /
@@ -2017,6 +2043,12 @@ def generatedAuxAllowlist : Array Name := #[
 -- obligation's *satisfiability* is the law and the projection itself is not.
   `BaseN.Common.Run.step,
 
+-- **`RunThenTail.step`/`htail` (×2)** — the same shape as `Run.step`, on the second
+-- run structure (`basen-consumer-surface` §3.1): the `ConsumesByte` witnesses its value
+-- carries are supplied to the structure, not proved about it.
+  `BaseN.Common.RunThenTail.step,
+  `BaseN.Common.RunThenTail.htail,
+
 -- **`inj` — the injectivity equation of a constructor.** Lean emits it for every
 -- inductive constructor and structure `mk`: two applications are equal iff their
 -- fields are, which the constructor's own typing already gives. It states nothing
@@ -2030,6 +2062,7 @@ def generatedAuxAllowlist : Array Name := #[
   `BaseN.Base64.B64.tail1.inj,
   `BaseN.Base64.B64.tail2.inj,
   `BaseN.Common.Run.mk.inj,
+  `BaseN.Common.RunThenTail.mk.inj,
 
 -- **`injEq` — the `Bool`-valued form of the same equation**, the shape `simp`
 -- consumes. An auxiliary of `inj`, not an independent statement.
@@ -2042,6 +2075,7 @@ def generatedAuxAllowlist : Array Name := #[
   `BaseN.Base64.B64.tail1.injEq,
   `BaseN.Base64.B64.tail2.injEq,
   `BaseN.Common.Run.mk.injEq,
+  `BaseN.Common.RunThenTail.mk.injEq,
 
 -- **`sizeOf_spec` — the defining equation of the derived `SizeOf` instance.**
 -- Part of Lean's termination machinery; about the size of a description value, not
@@ -2057,6 +2091,7 @@ def generatedAuxAllowlist : Array Name := #[
   `BaseN.Base64.B64.tail1.sizeOf_spec,
   `BaseN.Base64.B64.tail2.sizeOf_spec,
   `BaseN.Common.Run.mk.sizeOf_spec,
+  `BaseN.Common.RunThenTail.mk.sizeOf_spec,
 
 -- **`eq_def` — the compiled-body equation of a `def`** (`f x = body`). It unfolds
 -- a definition the source already states; nobody cites it as an authority, and it
@@ -2899,6 +2934,12 @@ section grows in even steps. The base-2 pair below is the template. -/
 /-- info: 'BaseN.RunInstances.runInstances_members' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms BaseN.RunInstances.runInstances_members
+/-- info: 'BaseN.Base64.b64ThenTail_decodeFull' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Base64.b64ThenTail_decodeFull
+/-- info: 'BaseN.Base32.b32ThenTail_decodeFull' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.Base32.b32ThenTail_decodeFull
 
 /-! ## `BaseN.Varint` and the digits-served split — a terminator-delimited numeral
 
@@ -3726,6 +3767,8 @@ def gatedNames : List Lean.Name := [
   `BaseN.RunInstances.runInstances_names,
   `BaseN.RunInstances.runInstances_length,
   `BaseN.RunInstances.runInstances_members,
+  `BaseN.Base32.b32ThenTail_decodeFull,
+  `BaseN.Base64.b64ThenTail_decodeFull,
   `BaseN.RadixTie.toNat_b32_unapply_five,
   `BaseN.RadixTie.toNat_b64_unapply_three,
   `BaseN.RadixTie.toNat_eight,
@@ -3975,9 +4018,9 @@ run_cmd do
   let gated := BaseNAxioms.gatedNames.length
   let allow := BaseNAxioms.generatedAuxAllowlist.size
   -- Keep these in lockstep with the "universe, as measured" table above.
-  let expectedPub := 744
-  let expectedGated := 689
-  let expectedAllow := 55
+  let expectedPub := 751
+  let expectedGated := 691
+  let expectedAllow := 60
   let mut bad : Array String := #[]
   if pub.size != expectedPub then
     bad := bad.push s!"public theorems: table says {expectedPub}, environment has {pub.size}"
@@ -4045,8 +4088,8 @@ run_cmd do
   -- The sentence names two counts and states a relation; asserting only the sum
   -- leaves both free to drift together while the prose goes stale, which is exactly
   -- what happened (`440 against 437` vs a truth of `443 / 440`).
-  let statedPrintBlockCount := 696
-  let statedGatedNamesCount := 689
+  let statedPrintBlockCount := 698
+  let statedGatedNamesCount := 691
   let gateSrc ← IO.FS.readFile "Axioms.lean"
   -- The prose's "443 `#print axioms` blocks" means the *code* blocks: the ones
   -- starting at column 0. A plain substring count also picks up every mention of
@@ -4078,7 +4121,7 @@ run_cmd do
   -- The `Codec.*` pins are inside `distPS` because `collectAxioms` is what counts
   -- them; `gatedNames` does not contain them, so no subtraction is needed — this is
   -- measured, not assumed: a mismatch below prints all four.
-  let statedDistPS := 553
+  let statedDistPS := 555
   let statedDistP := 87
   let statedDistZ := 49
   if distPS != statedDistPS then
@@ -4127,9 +4170,9 @@ run_cmd do
   let mentionedCount := defs.size - BaseNAxioms.definitionSurfaceAllowlist.size
   logInfo m!"basen axiom gate: {defs.size} public definitions covered, {mentionedCount} mentioned and {BaseNAxioms.definitionSurfaceAllowlist.size} allowlisted (mention proxy)"
   -- Asserted, like the theorem table: a stale def count is a build failure.
-  let expectedDefs := 173
-  let expectedMentioned := 157
-  let expectedDefAllow := 16
+  let expectedDefs := 180
+  let expectedMentioned := 162
+  let expectedDefAllow := 18
   let mut bad : Array String := #[]
   if defs.size != expectedDefs then
     bad := bad.push s!"public defs: table says {expectedDefs}, environment has {defs.size}"
