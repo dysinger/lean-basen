@@ -42,12 +42,12 @@ So every number below is now checked against the environment by `headerNumbers`,
 three separate claims: the pin total, its `BaseN`/`Codec` split, and the footprint
 distribution's three-way split. If this paragraph drifts, the build names the figure.
 
-The file carries **698 pins**: **695** are `BaseN.*` laws and **3** are `Codec.*`
+The file carries **707 pins**: **704** are `BaseN.*` laws and **3** are `Codec.*`
 (`roundtrip`, `bidir`, `decode_spec`) — the *dependency's* laws, pinned for discipline
 and outside this repo's own universe. `publicTheorems` walks only `BaseN`, so the
-gate's own universe is **755 = 695 + 60 allowlisted**. The 695 `BaseN` pinned
-footprints are 559 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
-(559 + 87 + 49 = 695), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
+gate's own universe is **764 = 704 + 60 allowlisted**. The 704 `BaseN` pinned
+footprints are 568 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
+(568 + 87 + 49 = 704), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
 `Classical.choice` appears nowhere. (Seven of the 30 new **`gatedNames`** entries report no
 axioms, so "axiom-free blocks" and "axiom-free gated names" are two counts, not one.)
 
@@ -58,8 +58,8 @@ coverage is not §3.5 coverage** — the gate says a law's *logic* is clean; tha
 *behaviour* is canonical is what §4's theorems now pin, and before §4 three of the
 four non-canonical tail shapes had neither.
 
-Adding a law therefore means adding its gate. It is **702** `#print axioms` blocks
-today against **695** `gatedNames` entries, and the **seven** extras decompose by
+Adding a law therefore means adding its gate. It is **711** `#print axioms` blocks
+today against **704** `gatedNames` entries, and the **seven** extras decompose by
 cause: **3** are the `Codec.*` laws, which are outside this gate's namespace, and
 **4** are the compiler-emitted `eq_def` theorems for `digitTail`, `isDigits`, `strip`
 and `varintPass`, which need a block for the *footprint* **and** an allowlist entry
@@ -1616,12 +1616,12 @@ the `BaseN` namespace:
 
 | side | count |
 | --- | --- |
-| public theorems in the `BaseN` namespace | **755** |
-| pinned by a `#guard_msgs` above (`gatedNames`) | **695** |
+| public theorems in the `BaseN` namespace | **764** |
+| pinned by a `#guard_msgs` above (`gatedNames`) | **704** |
 | allowlisted (`generatedAuxAllowlist`) | **60** |
 | un-gated and unlisted | **0** |
 
-755 = 695 + 60, with no third route. Of the 60 allowlisted, **46** are the ones the
+764 = 704 + 60, with no third route. Of the 60 allowlisted, **46** are the ones the
 suffix classifier drops (`*.inj` ×9, `*.injEq` ×9, `*.sizeOf_spec` ×11, `*.eq_def`
 ×17) and **14** are the hand-reviewed ones that the classifier does *not* match
 (`brecOn.eq` ×2, `*.go` ×6, `Run.step`, `RunThenTail.step`/`htail` ×2,
@@ -1641,12 +1641,12 @@ is how this package carried eight dead public `Run` values (`bitRun`, `quartetRu
 
 | side | count |
 | --- | --- |
-| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **184** |
-| named by a gated theorem's type — *mentioned* | **166** |
+| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **187** |
+| named by a gated theorem's type — *mentioned* | **169** |
 | `definitionSurfaceAllowlist` | **18** |
 | silent | **0** |
 
-184 = 166 + 18. The middle row is a **mention proxy**: it says no public definition
+187 = 169 + 18. The middle row is a **mention proxy**: it says no public definition
 is covered by *silence*, not that it has a characterised law, and it can be satisfied
 vacuously. The **18** allowlisted, decomposed by cause (counted from the list, not
 recalled):
@@ -2946,6 +2946,33 @@ section grows in even steps. The base-2 pair below is the template. -/
 /-- info: 'BaseN.RunInstances.allInstances_cover' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms BaseN.RunInstances.allInstances_cover
+/-- info: 'BaseN.RadixCodec.isCanonical_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.isCanonical_iff
+/-- info: 'BaseN.RadixCodec.isDigitsOnly_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.isDigitsOnly_iff
+/-- info: 'BaseN.RadixCodec.isDigitsOnly_implies_isCanonical' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.isDigitsOnly_implies_isCanonical
+/-- info: 'BaseN.RadixCodec.trimFor_isCanonical' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.trimFor_isCanonical
+/-- info: 'BaseN.RadixCodec.numeralText_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.numeralText_spec
+/-- info: 'BaseN.RadixCodec.numeralText_rejects_leading_zero' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.numeralText_rejects_leading_zero
+/-- info: 'BaseN.RadixCodec.numeralText_accepts_canonical' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.numeralText_accepts_canonical
+/-- info: 'BaseN.RadixCodec.numeralText_rejects_leading_blank' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.numeralText_rejects_leading_blank
+/-- info: 'BaseN.RadixCodec.numeralText_rejects_nil' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.numeralText_rejects_nil
 /-- info: 'BaseN.Base64.b64ThenTail_decodeFull' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms BaseN.Base64.b64ThenTail_decodeFull
@@ -3785,6 +3812,15 @@ def gatedNames : List Lean.Name := [
   `BaseN.RunInstances.runThenTailInstances_length,
   `BaseN.RunInstances.runThenTailInstances_members,
   `BaseN.RunInstances.allInstances_cover,
+  `BaseN.RadixCodec.isCanonical_iff,
+  `BaseN.RadixCodec.isDigitsOnly_iff,
+  `BaseN.RadixCodec.isDigitsOnly_implies_isCanonical,
+  `BaseN.RadixCodec.trimFor_isCanonical,
+  `BaseN.RadixCodec.numeralText_spec,
+  `BaseN.RadixCodec.numeralText_rejects_leading_zero,
+  `BaseN.RadixCodec.numeralText_accepts_canonical,
+  `BaseN.RadixCodec.numeralText_rejects_leading_blank,
+  `BaseN.RadixCodec.numeralText_rejects_nil,
   `BaseN.RadixTie.toNat_b32_unapply_five,
   `BaseN.RadixTie.toNat_b64_unapply_three,
   `BaseN.RadixTie.toNat_eight,
@@ -4034,8 +4070,8 @@ run_cmd do
   let gated := BaseNAxioms.gatedNames.length
   let allow := BaseNAxioms.generatedAuxAllowlist.size
   -- Keep these in lockstep with the "universe, as measured" table above.
-  let expectedPub := 755
-  let expectedGated := 695
+  let expectedPub := 764
+  let expectedGated := 704
   let expectedAllow := 60
   let mut bad : Array String := #[]
   if pub.size != expectedPub then
@@ -4104,8 +4140,8 @@ run_cmd do
   -- The sentence names two counts and states a relation; asserting only the sum
   -- leaves both free to drift together while the prose goes stale, which is exactly
   -- what happened (`440 against 437` vs a truth of `443 / 440`).
-  let statedPrintBlockCount := 702
-  let statedGatedNamesCount := 695
+  let statedPrintBlockCount := 711
+  let statedGatedNamesCount := 704
   let gateSrc ← IO.FS.readFile "Axioms.lean"
   -- The prose's "443 `#print axioms` blocks" means the *code* blocks: the ones
   -- starting at column 0. A plain substring count also picks up every mention of
@@ -4137,7 +4173,7 @@ run_cmd do
   -- The `Codec.*` pins are inside `distPS` because `collectAxioms` is what counts
   -- them; `gatedNames` does not contain them, so no subtraction is needed — this is
   -- measured, not assumed: a mismatch below prints all four.
-  let statedDistPS := 559
+  let statedDistPS := 568
   let statedDistP := 87
   let statedDistZ := 49
   if distPS != statedDistPS then
@@ -4186,8 +4222,8 @@ run_cmd do
   let mentionedCount := defs.size - BaseNAxioms.definitionSurfaceAllowlist.size
   logInfo m!"basen axiom gate: {defs.size} public definitions covered, {mentionedCount} mentioned and {BaseNAxioms.definitionSurfaceAllowlist.size} allowlisted (mention proxy)"
   -- Asserted, like the theorem table: a stale def count is a build failure.
-  let expectedDefs := 184
-  let expectedMentioned := 166
+  let expectedDefs := 187
+  let expectedMentioned := 169
   let expectedDefAllow := 18
   let mut bad : Array String := #[]
   if defs.size != expectedDefs then
