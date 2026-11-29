@@ -8,8 +8,9 @@ base **2, 4, 8, 10, 16, 32, 64**, each expressed as a
 [`codec`](https://github.com/dysinger/lean-codec) `Codec` value over the
 `Bytes n := Fin n → UInt8` substrate, and decoded/encoded by the **single
 uniform** `Codec` operations — the radix lives in the value the caller holds,
-never on a dispatch index. Every law is `[propext, Quot.sound]`-only, with zero
-`sorry`.
+never on a dispatch index. Every law is inside the axiom discipline — `[propext,
+Quot.sound]`, `[propext]`-only, or axiom-free — none depends on `Classical.choice`,
+and there is zero `sorry`.
 
 This is the second leaf off the `codec` core in the Lean ecosystem ordering
 (`codec` → `basen`), porting the four RFC 4648 encodings from `fstar-basen`
@@ -27,19 +28,27 @@ and adding Base2/4/10.
 | Base32 | 4648 §6 | `A-Z2-7`, `=` padding, lowercase on decode | ✅ proven |
 | Base64 | 4648 §4 | `A-Za-z0-9+/`, `=` padding                 | ✅ proven |
 
-**Scope: these are digit encodings, not numeric ones — and that is why there is no
-leading-zero question here.** Every base in this package is a `Codec (List UInt8)`:
-bytes ↔ the fixed-width digit blocks that spell them (`0x05` is always `"005"` in
-base10, three digits). There is **no `Nat`/`Int`-valued codec anywhere in this tree**,
-so the failure `../fstar-codec` records as `[D12]` — a numeral reader that accepts
-`"01"` while its encoder emits `"1"`, making `Iso.law` _false_ rather than merely
-unproved — **cannot arise here**. Length, not digit spelling, is what distinguishes
-inputs: `[0x05]` and `[0x00, 0x05]` are two different byte lists and encode to two
-different digit strings.
+**Scope: the seven block codecs are digit encodings, not numeric ones — and a numeral
+layer sits beside them.** The seven bases above are `Codec (List UInt8)`: bytes ↔ the
+fixed-width digit blocks that spell them (`0x05` is always `"005"` in base10, three
+digits). Length, not digit spelling, is what distinguishes their inputs: `[0x05]` and
+`[0x00, 0x05]` are two different byte lists and encode to two different digit strings.
 
-That is a boundary worth stating rather than leaving implicit, because the moment an
-integer leaf is added it becomes the binding constraint. **A numeral is not an `Iso`
-until its spelling is canonical.** Leading zeros (and, for LEB128, overlong forms such
+**The package also carries a numeral layer**, which is `Nat`-valued and is why the
+earlier claim that "there is no `Nat`/`Int`-valued codec anywhere in this tree" was
+false of it (`UX-1`): `BaseN.Radix.toNat`/`ofNat`/`numeralText` (see **Numerals**
+below), `BaseN.RadixCodec.numeralIso : (b : Nat) → IsRadix b → Iso Nat (Normal
+(List UInt8) (normF b))`, and `BaseN.Varint.varintValue : List UInt8 → Option Nat`.
+The toolchain needs both because the `[D12]` failure `../fstar-codec` records — a
+numeral reader that accepts `"01"` while its encoder emits `"1"`, making `Iso.law`
+_false_ — happens the moment a `Nat` is decoded, and the numeral layer is the two
+functions that make it not happen. It is **not** impossible here; it is **solved
+here**, by keeping the lax fold and the strict reader as separate functions (there is
+no single `Nat` codec, and that is deliberate).
+
+That boundary is worth stating rather than leaving implicit because the numeral layer
+now sits on the other side of it. **A numeral is not an `Iso` until its spelling is
+canonical.** Leading zeros (and, for LEB128, overlong forms such
 as `[0x80; 0x00]` vs `[0x00]`) are _padding_, not digits: they carry no numeric
 information, so a decoder that accepts them and an encoder that emits one spelling are
 a contradictory pair. The two sound answers, both already used here, are:
@@ -126,6 +135,79 @@ Bytes n)` with `decodeFull hexElem hexConsumesByte : … → Option (List UInt8)
 and `encodeB64` / `decodeFullB64` for base64. (Those return `Sigma`/`Bytes`,
 which have no `Repr`, so they are checked in `Bench.lean` rather than `#eval`'d
 here.)
+
+## Numerals
+
+The seven block codecs above speak digits. A **numeral layer** beside them speaks
+`Nat`, and it is two functions on purpose, not one:
+
+- `BaseN.Radix.toNat : Nat → List UInt8 → Option Nat` — the **lax positional fold**.
+  It reads `"01"` as `1`, `"007"` as `7`, leading zeros and all.
+- `BaseN.RadixCodec.numeralText : Nat → List UInt8 → Option Nat` — the **strict
+  reader**. It _rejects_ a non-canonical spelling: `numeralText 10 "01" = none`.
+- `BaseN.Radix.ofNat : Nat → Nat → List UInt8` — the encoder, which emits the
+  minimal-width numeral: `ofNat 10 1 = [49] = "1"`.
+- `BaseN.RadixCodec.numeralIso : (b : Nat) → IsRadix b → Iso Nat (Normal (List UInt8) (normF b))`
+  — the `Iso` a numeral codec needs, stated over the **`Normal` quotient** so its
+  `law` holds: `apply`/`unapply` agree because non-canonical spellings are collapsed
+  by `normF` before the comparison, not accepted as distinct values.
+
+Measured (this tree):
+
+```lean
+#eval BaseN.Radix.toNat 10 [0x30, 0x31]             -- some 1     ("01" reads as 1)
+#eval BaseN.Radix.ofNat 10 1                        -- [49]       ("1")
+#eval BaseN.RadixCodec.numeralText 10 [0x30, 0x31]  -- none       (the strict reader rejects "01")
+#eval BaseN.RadixCodec.numeralText 10 [0x31]        -- some 1
+```
+
+**The fork, and why it exists.** `toNat` is the fold every positional base gets for
+free, and it accepts `"01"`. `numeralText` is the reader a text format should call
+when it must be strict, and it accepts exactly `ofNat`'s image. If you need a total
+`Nat` codec, take `numeralIso` — it is an `Iso` only because its domain is the
+`Normal` quotient; a `Nat` codec over raw `List UInt8` is **false**, not merely
+unproved.
+
+### `isCanonical` means "already reduced", not "is the canonical form of"
+
+Two predicates name a spelling's status, and **`isCanonical` reads backwards from its
+name** (`UX-2`). It is `decide (trimFor b ds = some ds)` — "is this spelling already
+its own reduced form" — so:
+
+```lean
+#eval BaseN.RadixCodec.trimFor 10 [0x30, 0x30, 0x37]      -- some [55]  ("007" -> "7")
+#eval BaseN.RadixCodec.isCanonical 10 [0x30, 0x30, 0x37]  -- false      ("007" is NOT reduced)
+#eval BaseN.RadixCodec.isCanonical 10 [0x37]              -- true       ("7" is)
+#eval BaseN.RadixCodec.isDigitsOnly 10 [0x30, 0x30, 0x37] -- false      (`isCanonical && no blank`)
+```
+
+So `isCanonical 10 "007"` is **`false`**, even though `"007"` denotes the canonical
+value `7`. That is a defensible definition (canonical = fixed point of the
+normaliser) and the inverse of the reading most consumers take. Use `numeralText` if
+what you want is "parse this strictly"; use `isCanonical` only to ask "is this string
+already reduced".
+
+## Varint
+
+`BaseN.Varint.varintValue : List UInt8 → Option Nat` decodes LEB128 (a maximal
+high-bit-set run plus a terminator, folded least-significant-group first).
+`BaseN.Varint.varintValueAt : List UInt8 → Option (Nat × Nat)` is the single pass a
+stream loop should call: it returns the **value and the number of bytes consumed**.
+
+Measured:
+
+```lean
+#eval BaseN.Varint.varintValue [0x80, 0x80, 0x01]  -- some 16384
+#eval BaseN.Varint.varintValue [0x80]              -- none  (truncated: no terminator)
+#eval BaseN.Varint.varintValue []                  -- none  (empty)
+```
+
+Two things the type does not say and the module header does: **varint is not
+`toNat 128`** — on `[0x80, 0x80, 0x01]` the LEB128 fold gives `16384` and a
+plain base-128 `toNat` would give `1`, because the two folds reverse the group order.
+And the layer **imposes no width bound**: `varintValue_lt` states the bound its run
+size implies (`< 128^(k+1)`) and claims no rejection past any fixed width. A consumer
+that needs a `u64` bound checks it itself.
 
 ## The substrate and proof discipline
 
