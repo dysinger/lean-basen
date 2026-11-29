@@ -48,8 +48,13 @@ and outside this repo's own universe. `publicTheorems` walks only `BaseN`, so th
 gate's own universe is **764 = 704 + 60 allowlisted**. The 704 `BaseN` pinned
 footprints are 568 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
 (568 + 87 + 49 = 704), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
-`Classical.choice` appears nowhere. (Seven of the 30 new **`gatedNames`** entries report no
-axioms, so "axiom-free blocks" and "axiom-free gated names" are two counts, not one.)
+`Classical.choice` appears nowhere. (`gatedNames` entries that report no axioms are
+**not** the same count as "axiom-free blocks" — a `gatedNames` entry can carry several
+blocks, and an allowlisted name carries none — so "axiom-free blocks" and "axiom-free
+gated names" are two counts, not one. An earlier revision stated both as figures
+("seven of the 30 new entries"); neither is derivable from the tree and the numbers
+were stale, so the *distinction* is kept and the figures are removed — a count no
+command reproduces reads as measured and is not, `GC-N3`, design D4.)
 
 The 22 theorems added by §4 are the base32 §3.5 family: the 2/3/4-byte pad-bit
 lemmas, their block-level rejections, and the three whole-input rejections plus
