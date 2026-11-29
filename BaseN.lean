@@ -118,8 +118,13 @@ name lists are **disjoint** and together are exactly the seven. So a base added
 without a value, a value dropped, or a base counted in both lists all fail the build
 rather than shortening an enumeration silently.
 
-Every law is `[propext, Quot.sound]`-only.  There is no `BaseN.Bridge`, no
-strict per-format parser triple, and no bespoke per-base facade.
+Every law is **inside the discipline** — `[propext, Quot.sound]`, `[propext]`-only,
+or axiom-free — and **none** depends on `Classical.choice` or `sorry`. (An earlier
+revision of this paragraph said "every law is `[propext, Quot.sound]`-only", which is
+truer of the block laws than of the whole file: `Axioms.lean`'s header records the
+three-way footprint split, and any axiom-free or `[propext]`-only law — the numeral
+layer has such laws — contradicts the blanket form. `GC-N2`.) There is no
+`BaseN.Bridge`, no strict per-format parser triple, and no bespoke per-base facade.
 -/
 
 import BaseN.Base2
