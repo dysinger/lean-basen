@@ -1621,13 +1621,19 @@ the `BaseN` namespace:
 | allowlisted (`generatedAuxAllowlist`) | **60** |
 | un-gated and unlisted | **0** |
 
-764 = 704 + 60, with no third route. Of the 60 allowlisted, **46** are the ones the
-suffix classifier drops (`*.inj` ×9, `*.injEq` ×9, `*.sizeOf_spec` ×11, `*.eq_def`
-×17) and **14** are the hand-reviewed ones that the classifier does *not* match
-(`brecOn.eq` ×2, `*.go` ×6, `Run.step`, `RunThenTail.step`/`htail` ×2,
-`RunThenTail.mk.inj`/`injEq`/`sizeOf_spec` ×3) — the `*.go` helpers are the trap, since
-`.go` is not in the suffix list, so they land on the kept side and only `partition`
-catches them.
+764 = 704 + 60, with no third route. Of the 60 allowlisted, **49** are the ones the
+suffix classifier drops (`*.inj` ×10, `*.injEq` ×10, `*.sizeOf_spec` ×12, `*.eq_def`
+×17) and **11** are the hand-reviewed ones that the classifier does *not* match
+(`brecOn.eq` ×2, `*.go` ×6, `Run.step`, `RunThenTail.step`, `RunThenTail.htail`) — the
+`*.go` helpers are the trap, since `.go` is not in the suffix list, so they land on the
+kept side and only `partition` catches them. **All three numbers are asserted
+part-by-part** (`49 + 11 = 60`) and the per-suffix split with them, because this
+paragraph once said `46 + 14`: the total was right and the parts were wrong, which a
+total-only assertion cannot see (`docs-truth-closure` §3.2, design D3). The three
+`RunThenTail.mk.{inj,injEq,sizeOf_spec}` were listed here as *unmatched* and are in fact
+suffix-matched — they end in `.inj`/`.injEq`/`.sizeOf_spec`, so they are inside the 49,
+not the 11. That misfiling is why the old parts were 3 high on the hand side and 3 low on
+the suffix side, and it is the reason the correction is to the **parts**, not the total.
 
 ### Definitions, as measured (`codec-audit-round-four` §6.3)
 
@@ -1641,12 +1647,12 @@ is how this package carried eight dead public `Run` values (`bitRun`, `quartetRu
 
 | side | count |
 | --- | --- |
-| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **187** |
-| named by a gated theorem's type — *mentioned* | **169** |
+| public `def`s in the `BaseN` namespace (after dropping compiler machinery) | **185** |
+| named by a gated theorem's type — *mentioned* | **167** |
 | `definitionSurfaceAllowlist` | **18** |
 | silent | **0** |
 
-187 = 169 + 18. The middle row is a **mention proxy**: it says no public definition
+185 = 167 + 18. The middle row is a **mention proxy**: it says no public definition
 is covered by *silence*, not that it has a characterised law, and it can be satisfied
 vacuously. The **18** allowlisted, decomposed by cause (counted from the list, not
 recalled):
@@ -1674,9 +1680,11 @@ mention proxy's stated job is that no public definition is covered by *silence*;
 law obligation, and §3.2's ties already constrain these blocks where it counts.
 
 The 3 `Codec.*` pins (roundtrip/bidir/decode_spec) are the dependency's laws and lie
-*outside* this namespace — pinned for discipline, not partitioned, which is why
-`grep -c '^#print axioms'` reports **698** against `gatedNames`' **691** — the seven
-`RadixCodec`/`Varint` `eq_def` blocks measure footprints of names `gatedNames` cannot hold.
+*outside* this namespace — pinned for discipline, not partitioned. So the block count
+exceeds `gatedNames` and the difference is stated by cause below; `headerNumbers` asserts
+both absolute figures, so a drift in either is a build failure rather than a sentence that
+goes stale (it said `698` against `691` for six law-landings, internally consistent, which
+is the most deceptive form — `NB-S2`).
 
 (All six figures in the two tables moved again by `basen-consumer-surface` §3, which added
 two pinned laws (`b32ThenTail_decodeFull`, `b64ThenTail_decodeFull`), five allowlisted
@@ -1784,7 +1792,19 @@ def derivedDefPatterns : Array String := #[
   -- `Iso.prod`; it was harmless here only because `BaseN` has no `prod`-suffixed `def`
   -- — the day one lands it would leave the universe with no record.
   "casesOn", "recOn", "elim", "noConfusion", "noConfusionType", "ctorIdx",
-  "ctorElim", "ctorElimType", "below", "brecOn"
+  "ctorElim", "ctorElimType", "below", "brecOn",
+  -- **`go` — the worker a `brecOn`-compiled mutual recursion is emitted as**, ported
+  -- from `codec` (`GC-N5`). The lesson (that `"brecOn.go"` matched nothing, since a
+  -- name's last component is `go`) was ported to this file; the *entry* was not. Its
+  -- absence is the exact hole `derivedPatternAudit` exists to make loud: a
+  -- `brecOn`-compiled recursion added here would land in `candidateDefs`, be dropped by
+  -- no pattern, and be treated as authorial surface with no record.
+  --
+  -- **Whether it is LIVE is measured by the audit arm, not asserted here.** If this
+  -- package currently has no `go`-suffixed public `def`, `derivedPatternAudit` fails with
+  -- "dead pattern" and the entry does not belong — that failure is the mechanism working,
+  -- and the outcome is recorded here rather than inferred. (`docs-truth-closure` §3.4.)
+  "go"
 ]
 
 /-- Default classifier: the last-name components Lean emits for every inductive.
@@ -1813,6 +1833,12 @@ def derivedDefAllowlist : Array Name := #[
   `BaseN.Radix.ServesDigits.recOn,
   `BaseN.Base32.B32.below,
   `BaseN.Base32.B32.brecOn,
+  -- **`B32.brecOn.go` — the worker `brecOn` compiles the mutual recursion to.** Found
+  -- by adding `"go"` to `derivedDefPatterns` (`GC-N5`, `docs-truth-closure` §3.4): the
+  -- pattern is **live**, so these two public `def`s were being classified as authorial
+  -- surface with no record. A `brecOn` worker is compiler output, not authorial API, for
+  -- the same reason `brecOn` itself is not.
+  `BaseN.Base32.B32.brecOn.go,
   `BaseN.Base32.B32.casesOn,
   `BaseN.Base32.B32.ctorElim,
   `BaseN.Base32.B32.ctorElimType,
@@ -1833,6 +1859,8 @@ def derivedDefAllowlist : Array Name := #[
   `BaseN.Base32.B32.tail4.noConfusion,
   `BaseN.Base64.B64.below,
   `BaseN.Base64.B64.brecOn,
+  -- The base-64 twin of `B32.brecOn.go`; same reason (`GC-N5`).
+  `BaseN.Base64.B64.brecOn.go,
   `BaseN.Base64.B64.casesOn,
   `BaseN.Base64.B64.ctorElim,
   `BaseN.Base64.B64.ctorElimType,
@@ -4082,6 +4110,36 @@ run_cmd do
     bad := bad.push s!"allowlisted: table says {expectedAllow}, generatedAuxAllowlist has {allow}"
   if gated + allow != pub.size then
     bad := bad.push s!"table does not add up: {gated} + {allow} != {pub.size}"
+  -- **The allowlist's decomposition is asserted part-by-part and as a sum**
+  -- (`docs-truth-closure` §3.2, design D3). The prose said `46 + 14` while the truth is
+  -- `49 + 11`: the **total `60` was right and the parts were wrong**, which is the exact
+  -- shape `AGENTS.md` records ("a correct total with wrong parts; only the sum was
+  -- wrong"). A total-only assertion cannot see it — the grand total is already asserted
+  -- by `expectedAllow := 60` and the sub-parts were not, which is how they survived.
+  --
+  -- So three numbers are asserted here, and the classifier is the single source: the
+  -- matched side is computed by running `isGeneratedAux` over the allowlist, and the
+  -- unmatched side is its complement. The suffix breakdown is asserted too, because the
+  -- prose states it (`*.inj ×N`, …) and a sub-count that moves is the same defect one
+  -- level down.
+  let allowList := BaseNAxioms.generatedAuxAllowlist
+  let matchedNames := allowList.filter (fun n => BaseNAxioms.isGeneratedAux n)
+  let unmatchedNames := allowList.filter (fun n => !BaseNAxioms.isGeneratedAux n)
+  let expectedMatched := 49
+  let expectedUnmatched := 11
+  if matchedNames.size != expectedMatched then
+    bad := bad.push s!"allowlist decomposition: prose says {expectedMatched} matched by the suffix classifier, the list has {matchedNames.size}"
+  if unmatchedNames.size != expectedUnmatched then
+    bad := bad.push s!"allowlist decomposition: prose says {expectedUnmatched} hand-reviewed (unmatched), the list has {unmatchedNames.size}"
+  if matchedNames.size + unmatchedNames.size != allow then
+    bad := bad.push s!"allowlist decomposition does not add up: {matchedNames.size} + {unmatchedNames.size} != {allow}"
+  -- The per-suffix split the prose states.
+  let suffixCount (suf : String) : Nat :=
+    (allowList.filter (fun n => n.components.getLast!.toString == suf)).size
+  let expectedSuffix : List (String × Nat) := [("inj", 10), ("injEq", 10), ("sizeOf_spec", 12), ("eq_def", 17)]
+  for (suf, want) in expectedSuffix do
+    if suffixCount suf != want then
+      bad := bad.push s!"allowlist decomposition: prose says `*.{suf}` ×{want}, the list has {suffixCount suf}"
   if !bad.isEmpty then
     throwError m!"the \"universe, as measured\" table is stale (update it and expected* in the header check):\n{String.join (bad.toList.map fun s => s!"  {s}\n")}"
   -- **The prose paragraph above is *computed*, not remembered.** `codec` had a
@@ -4142,11 +4200,20 @@ run_cmd do
   -- what happened (`440 against 437` vs a truth of `443 / 440`).
   let statedPrintBlockCount := 711
   let statedGatedNamesCount := 704
+  -- **The prose's two figures and their `seven`-extras decomposition are one claim**
+  -- (`docs-truth-closure` §3.1). The header says "711 blocks against 704 `gatedNames`,
+  -- and the seven extras decompose: 3 `Codec.*` outside this namespace + 4 compiler
+  -- `eq_def` blocks". A sentence whose difference is self-consistent reads as measured,
+  -- which is why it said `698` against `691` for six landings while both absolutes were
+  -- stale (`NB-S2`). So the *extras are asserted by cause*, not only as a difference: 3
+  -- is the `Codec.*` pin count and 4 is the number of `.eq_def` blocks the gate emits for
+  -- a name `gatedNames` cannot hold.
+  let statedCodecPinsInExtras := 3
+  let statedEqDefBlocksInExtras := 4
   let gateSrc ← IO.FS.readFile "Axioms.lean"
-  -- The prose's "443 `#print axioms` blocks" means the *code* blocks: the ones
-  -- starting at column 0. A plain substring count also picks up every mention of
-  -- the phrase inside these very comments (measured: 454 vs 443), so the count is
-  -- over column-0 lines, matching `grep -c '^#print axioms'`.
+  -- The prose's block count means the *code* blocks: the ones starting at column 0. A
+  -- plain substring count also picks up every mention of the phrase inside these very
+  -- comments, so the count is over column-0 lines, matching `grep -c '^#print axioms'`.
   let mut actualPrintBlocks : Nat := 0
   for l in String.splitOn gateSrc "\n" do
     if l.startsWith "#print axioms" then actualPrintBlocks := actualPrintBlocks + 1
@@ -4154,6 +4221,10 @@ run_cmd do
     bad := bad.push s!"prose says {statedPrintBlockCount} `#print axioms` blocks, source has {actualPrintBlocks}"
   if baseNPins != statedGatedNamesCount then
     bad := bad.push s!"prose says `gatedNames` holds {statedGatedNamesCount}, it holds {baseNPins}"
+  if actualPrintBlocks != baseNPins + statedCodecPinsInExtras + statedEqDefBlocksInExtras then
+    bad := bad.push s!"prose says the {statedPrintBlockCount} blocks are {statedGatedNamesCount} `gatedNames` + {statedCodecPinsInExtras} `Codec.*` + {statedEqDefBlocksInExtras} `eq_def`; measured {actualPrintBlocks} blocks against {baseNPins} `gatedNames`, i.e. {actualPrintBlocks - baseNPins} extras"
+  if codecPins != statedCodecPinsInExtras then
+    bad := bad.push s!"prose says {statedCodecPinsInExtras} of the extras are `Codec.*` pins, there are {codecPins}"
   -- **The footprint distribution sentence is asserted too** (§2 of round-six, same
   -- principle as the counts above: prose that states a three-way split of a total is
   -- three claims plus a sum). Each figure is recomputed from `collectAxioms` over the
@@ -4222,8 +4293,13 @@ run_cmd do
   let mentionedCount := defs.size - BaseNAxioms.definitionSurfaceAllowlist.size
   logInfo m!"basen axiom gate: {defs.size} public definitions covered, {mentionedCount} mentioned and {BaseNAxioms.definitionSurfaceAllowlist.size} allowlisted (mention proxy)"
   -- Asserted, like the theorem table: a stale def count is a build failure.
-  let expectedDefs := 187
-  let expectedMentioned := 169
+  -- **185, not 187** — `"go"` landed in `derivedDefPatterns` (`GC-N5`,
+  -- `docs-truth-closure` §3.4) and the audit arm measured it **live**: it matches
+  -- `B32.brecOn.go` and `B64.brecOn.go`, two compiler workers that were previously in
+  -- the universe as authorial surface. Both are now in `derivedDefAllowlist` with reasons,
+  -- so the public-`def` universe is 2 smaller and the mentioned side is 2 smaller.
+  let expectedDefs := 185
+  let expectedMentioned := 167
   let expectedDefAllow := 18
   let mut bad : Array String := #[]
   if defs.size != expectedDefs then
@@ -4241,6 +4317,42 @@ run_cmd do
   -- `codec-audit-round-six` §2.1).
   if mentionedCount + BaseNAxioms.definitionSurfaceAllowlist.size != defs.size then
     bad := bad.push s!"definition table does not add up: {mentionedCount} + {BaseNAxioms.definitionSurfaceAllowlist.size} != {defs.size}"
+  -- **The prose table is READ, not transcribed** (`docs-truth-closure` §3.3, NB-S3).
+  -- The three `expected*` above compared constants to the environment; nothing read the
+  -- *table* that restates them, so the sentence `185 = 167 + 18` was bound by nothing.
+  -- It agreed by freshness, not by check — a latent stale figure one edit away, in the
+  -- exact state this file's own §8.5 paragraph says is impossible. This arm reads it.
+  let src ← IO.FS.readFile "Axioms.lean"
+  let docstring : String := Id.run do
+    for seg in (String.splitOn src "/-!").drop 1 do
+      let t := (String.splitOn seg "-/").head?.getD ""
+      if t.contains "### Definitions, as measured" then return t
+    return ""
+  if docstring.isEmpty then
+    bad := bad.push "the `### Definitions, as measured` section could not be located, so its table is unchecked"
+  else
+    -- The `**N**` that follows a table row's label up to the closing ` |`.
+    let figAfter (marker : String) : Option Nat := Id.run do
+      let parts := String.splitOn docstring marker
+      if parts.length < 2 then return none
+      let rest := (String.splitOn parts[1]! "**").drop 1
+      let b := rest.head?.getD ""
+      if b.isEmpty || !b.all Char.isDigit then none else b.toNat?
+    let rows : List (String × Option Nat × Nat) := [
+      ("public `def`s row", figAfter "dropping compiler machinery) | ", defs.size),
+      ("mentioned row", figAfter "type — *mentioned* | ", mentionedCount),
+      ("`definitionSurfaceAllowlist` row", figAfter "`definitionSurfaceAllowlist` | ", BaseNAxioms.definitionSurfaceAllowlist.size)
+    ]
+    for (label, found, actual) in rows do
+      match found with
+      | none => bad := bad.push s!"the definition table no longer states its {label} in the `**N**` form this arm reads, so the figure is unchecked"
+      | some stated =>
+          if stated != actual then
+            bad := bad.push s!"definition table: {label} says {stated}, the environment has {actual}"
+    -- The summed sentence `185 = 167 + 18` is three more figures in one line.
+    let want := s!"{defs.size} = {mentionedCount} + {BaseNAxioms.definitionSurfaceAllowlist.size}"
+    if (String.splitOn docstring want).length < 2 then
+      bad := bad.push s!"the definition table's sum sentence `{want}` is not present verbatim, so it is unchecked"
   if !bad.isEmpty then
     throwError m!"the definition-coverage table is stale (update it and the expected* constants here):\n{String.join (bad.toList.map fun s => s!"  {s}\n")}"
 
