@@ -2398,4 +2398,95 @@ theorem numeralText_rejects_nil : numeralText 10 [] = none ∧ toNat 10 [] = som
   refine ⟨by decide, ?_⟩
   decide
 
+/-! ## The wire reader: `readNumeralDigits` and `readNumeralNat`
+
+**Home, decided here (task 4.1 of `codec-consumer-surface`).** These live in
+`RadixCodec.lean` beside `numeralText`, not in a new `BaseN/Numeral/Reader.lean`. The
+file is 2401 lines at the change's start, so the seam was real and worth asking about;
+the answer is that the reader is *made of* this file's vocabulary — `digitVal`, `toNat`,
+`isCanonical` and their laws — and a new module would either duplicate those imports or
+split `numeralText` from the reader that subsumes it. The added surface is ~90 lines, an
+order of magnitude below the 2382-line file it would have split.
+
+**Why a second reader at all.** `numeralText` imposes `isReduced`-style canonicality on
+**every** radix, and that rule is `dec-octet`'s, not a fact about numerals: RFC 3986's
+`hexdig` has no leading-zero rule, so `"0007"` is a legal IPv6 group and `numeralText 16
+"0007" = none` rejects the text parser's second-commonest numeral. The wire reader takes
+a **digit-count bound** instead of a canonicality rule, which is what every grammar that
+actually appears on a wire states. -/
+
+/-- **`readNumeralDigits b hi ds` — 1..`hi` alphabet digits, no canonicality rule.**
+
+`hi` is the digit-count bound the grammar states, not a value bound: `hexdig` is
+`hi = 4` at radix 16, a DNS label is `hi = 63`, `\uXXXX` is `hi = 4` at radix 16. The
+reader rejects the empty input (a numeral needs a digit — `toNat b [] = some 0` is the
+fold's base case, not a spelling) and rejects anything longer than `hi`, and imposes no
+leading-zero rule at all.
+
+**What it does not do.** It does not bound the *value*; `readNumeralNat` is that
+reader. It does not accept blanks or signs; it accepts alphabet bytes only. And it is
+`[propext, Quot.sound]`-only, as is its contract. -/
+def readNumeralDigits (b : Nat) (hi : Nat) (ds : List UInt8) : Option Nat :=
+  if ds = [] then none
+  else if ds.length ≤ hi then toNat b ds
+  else none
+
+/-- **`readNumeralDigits`'s contract, in the `some`-form**: it yields exactly the lax
+fold's value, when the spelling is 1..`hi` alphabet digits. Off-alphabet bytes are
+rejected by the fold itself (`toNat` is `none` on one), so the digit vocabulary needs no
+second check here.
+
+**`some`-form, not `isSome`**, for `numeralText_spec`'s reason: an `isSome`-shaped
+contract is satisfied by `none`/`none` and would not say *which number* is produced.
+**`[propext]`-only** — measured, and the gate's stated-footprint arm corrected a first
+draft that guessed the pair from the shape. -/
+theorem readNumeralDigits_spec {b hi : Nat} {ds : List UInt8} {n : Nat} :
+    readNumeralDigits b hi ds = some n ↔ (ds ≠ [] ∧ ds.length ≤ hi ∧ toNat b ds = some n) := by
+  unfold readNumeralDigits
+  by_cases hnil : ds = []
+  · subst hnil
+    simp
+  · rw [ite_eq_right (by simp [hnil])]
+    by_cases hlen : ds.length ≤ hi
+    · rw [ite_eq_left hlen]
+      exact ⟨fun h => ⟨hnil, hlen, h⟩, fun h => h.2.2⟩
+    · rw [ite_eq_right hlen]
+      exact ⟨fun h => absurd h (by simp), fun h => absurd h.2.1 hlen⟩
+
+/-- **`readNumeralNat b hi n ds` — the same spelling rule, with an inclusive value
+bound** (`dec-octet`'s `0..255`). Returns a `Fin (n + 1)` so the bound is in the type
+and a caller cannot drop it.
+
+Rejects on the bound (`"256"` at `hi = 3`, `n = 255`) and rejects a non-alphabet
+spelling; it does **not** reject `"010"` — that is `numeralText`'s canonicality rule,
+which is `dec-octet`'s *other* convention and is stated there. -/
+def readNumeralNat (b : Nat) (hi : Nat) (n : Nat) (ds : List UInt8) : Option (Fin (n + 1)) :=
+  (readNumeralDigits b hi ds).bind fun v =>
+    if h : v ≤ n then some ⟨v, Nat.lt_succ_of_le h⟩ else none
+
+/-- **`readNumeralNat`'s contract**: `some` exactly when the spelling is a 1..`hi`
+alphabet-digit numeral whose value is at most `n`, and it carries exactly `toNat`'s
+value. The bound is in the type, so it is part of the statement rather than a comment.
+**`[propext]`-only**, measured. -/
+theorem readNumeralNat_spec {b hi n : Nat} {ds : List UInt8} {v : Nat} (hv : v ≤ n) :
+    readNumeralNat b hi n ds = some ⟨v, Nat.lt_succ_of_le hv⟩ ↔
+      (ds ≠ [] ∧ ds.length ≤ hi ∧ toNat b ds = some v) := by
+  unfold readNumeralNat
+  rw [Iso.bind_eq_some]
+  constructor
+  · rintro ⟨u, hu, hrest⟩
+    rw [readNumeralDigits_spec] at hu
+    obtain ⟨hnil, hlen, htn⟩ := hu
+    by_cases hle : u ≤ n
+    · rw [dite_eq_left hle] at hrest
+      simp only [Option.some.injEq, Fin.mk.injEq] at hrest
+      subst hrest
+      exact ⟨hnil, hlen, htn⟩
+    · rw [dite_eq_right hle] at hrest
+      exact absurd hrest (by simp)
+  · rintro ⟨hnil, hlen, htn⟩
+    refine ⟨v, ?_, ?_⟩
+    · exact (readNumeralDigits_spec).2 ⟨hnil, hlen, htn⟩
+    · rw [dite_eq_left hv]
+
 end BaseN.RadixCodec

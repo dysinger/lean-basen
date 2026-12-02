@@ -161,6 +161,32 @@ Measured (this tree):
 #eval BaseN.RadixCodec.numeralText 10 [0x31]        -- some 1
 ```
 
+- `BaseN.RadixCodec.readNumeralDigits : Nat → Nat → List UInt8 → Option Nat` — the
+  **wire reader**: 1..`hi` alphabet digits, **no canonicality rule**, where `hi` is the
+  digit-count bound the grammar states (`hexdig` is 4 at radix 16, a DNS label 63).
+- `BaseN.RadixCodec.readNumeralNat : Nat → Nat → Nat → List UInt8 → Option (Fin (n+1))`
+  — the same, with an **inclusive value bound** in the type (`dec-octet`'s `0..255`).
+
+**Why `numeralText` is not the reader a wire grammar wants.** Its canonicality rule is
+`dec-octet`'s — a _decimal_ convention — and it is imposed at every radix, so
+`numeralText 16 "0007" = none` rejects a legal IPv6 group (RFC 3986's `hexdig` has no
+leading-zero rule). `readNumeralDigits` is that reader, and `numeralText` is
+`readNumeralDigits` filtered by `isReduced`-strength canonicality. Measured:
+
+```lean
+#eval BaseN.RadixCodec.readNumeralDigits 16 4 [0x30,0x30,0x30,0x37]  -- some 7    (hexdig accepts "0007")
+#eval BaseN.RadixCodec.numeralText 16 [0x30,0x30,0x30,0x37]         -- none      (the strict reader does not)
+#eval BaseN.RadixCodec.readNumeralDigits 10 3 [0x32,0x35,0x36]      -- some 256  (no value bound)
+#eval BaseN.RadixCodec.readNumeralNat 10 3 255 [0x32,0x35,0x36]     -- none      (bound: 256 > 255)
+#eval BaseN.RadixCodec.readNumeralNat 10 3 255 [0x30,0x31,0x30]     -- some 10   ("010" is a legal dec-octet)
+```
+
+**Where these live, and why there** (recorded at task 4.1 of
+`codec-consumer-surface`): `RadixCodec.lean`, beside `numeralText`, not a new
+`BaseN/Numeral/Reader.lean`. The reader is made of that file's vocabulary (`digitVal`,
+`toNat`, the canonicality predicates and their laws), and a new module would split
+`numeralText` from the reader that subsumes it while duplicating its imports.
+
 **The fork, and why it exists.** `toNat` is the fold every positional base gets for
 free, and it accepts `"01"`. `numeralText` is the reader a text format should call
 when it must be strict, and it accepts exactly `ofNat`'s image. If you need a total
