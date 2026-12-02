@@ -129,16 +129,35 @@ theorem byteOfDigit_zero_ne_blank_nat (b : Nat) : (byteOfDigit b 0).toNat ≠ 32
       · rw [ite_eq_right h16]; omega
 
 
+/-- **`(a == b) = true ↔ a = b`, without `Classical.choice`.** Lean 4.36.0's
+`Nat` `BEq` instance routes `beq_iff_eq` through classical logic, so the stdlib
+lemma now reports `[propext, Classical.choice, Quot.sound]` at `Nat` — measured
+on this file's own `isZeroDigit_eq_true_iff`, which is `beq_iff_eq` and which
+poisoned 29 theorems downstream. The choice-free route is the definitional
+reduction `(a == b) = decide (a = b)` followed by `decide_eq_true_eq`.
+`[propext]`-only. -/
+theorem beq_true_iff_eq {a b : Nat} : (a == b) = true ↔ a = b := by
+  rw [show (a == b) = decide (a = b) from rfl, decide_eq_true_eq]
+
+/-- The `= false` twin of `beq_true_iff_eq`, for the same reason: the stdlib
+`beq_eq_false_iff_ne` *states* `[propext]` and *uses* `Classical.choice` at `Nat`.
+`[propext]`-only. -/
+theorem beq_false_iff_ne {a b : Nat} : (a == b) = false ↔ a ≠ b := by
+  rw [show (a == b) = decide (a = b) from rfl, decide_eq_false_iff_not]
+
 theorem isZeroDigit_eq_true_iff {b : Nat} {c : UInt8} :
     isZeroDigit b c = true ↔ c.toNat = (byteOfDigit b 0).toNat :=
-  beq_iff_eq
+  beq_true_iff_eq
 
 /-- The radix's digit zero is itself a digit of the radix's decoder alphabet. -/
 def acceptsDigitZero (b : Nat) : Bool := (digitVal b (byteOfDigit b 0)).isSome
 
 theorem acceptsDigitZero_iff {b : Nat} :
     acceptsDigitZero b = true ↔ (digitVal b (byteOfDigit b 0)).isSome = true :=
-  beq_iff_eq (a := (digitVal b (byteOfDigit b 0)).isSome) (b := true)
+  -- `acceptsDigitZero` *is* that `isSome`, so this is its definition. The previous
+  -- `beq_iff_eq` proof was true but pulled `Classical.choice` at `Bool` in 4.36.0
+  -- and hid the fact that no argument was needed at all.
+  Iff.rfl
 
 /-! ## The digit tail and the alphabet check -/
 
@@ -920,7 +939,7 @@ theorem isZeroDigit_ofNat_zero (b : Nat) :
         have hh := ofNat_zero_head b
         rw [h] at hh
         simpa using hh
-  exact beq_iff_eq.2 (by rw [hd])
+  exact beq_true_iff_eq.2 (by rw [hd])
 
 /-- A blank byte is not a digit, so `dropWhile isBlank` leaves an `ofNat` alone. -/
 theorem ofNat_dropWhile_blank {b : Nat} (hr : IsRadix b) {n : Nat} (hn : n ≠ 0) :
@@ -1235,7 +1254,7 @@ theorem ofNat_head_not_zeroD {b n : Nat} (hr : IsRadix b) (hn : n ≠ 0) :
     show isZeroDigit b ((List.map (byteOfDigit b) (d :: ds)).headD 0) = false
     simp only [List.map_cons, List.headD_cons]
     unfold isZeroDigit
-    rw [beq_eq_false_iff_ne]
+    rw [beq_false_iff_ne]
     intro hh
     exact hd_ne (byteOfDigit_inj hr hdr (by omega) (UInt8.toNat.inj hh))
 

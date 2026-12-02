@@ -7,6 +7,58 @@ the OpenSpec ledger in the sibling `lean-codec` repo
 (`openspec/changes/lean-basen/`) records the task-level detail, and `AGENTS.md`
 records the conventions.
 
+## 2026-12-02 — Lean 4.36.0, and one `Classical.choice` regression it exposed
+
+Toolchain: `lean4` 4.35.0 → **4.36.0**, pinned as a flake input on the upstream tag
+(`lean4.url = "github:leanprover/lean4/v4.36.0"`) with nixpkgs supplying the
+derivation via `overrideAttrs`; nixpkgs itself is updated to `c555305` (2026-12-01)
+and still ships 4.35.0, so `pkgs.lean4` alone could not reach the new release. The
+pin lives in `flake.lock`; no `rev`/`sha256` appears in any nix file. Same shape as
+the `codec` change, which landed the mechanism first.
+
+**4.36.0 needs cadical ≤ 2.1.x, and nixpkgs' default is 3.0.1.** Measured, not
+assumed: supplying bare `pkgs.cadical` fails the build with
+`src/runtime/cadical.cpp:172: no member named 'reserve' in 'CaDiCaL::Solver'`, and
+Lean's own comment beside that call says _"`reserve` was renamed to `resize` … in
+CaDiCaL 2.2"_. `reserve` is present in rel-2.1.2/rel-2.1.3 and absent in
+rel-3.0.0/rel-3.0.1. The three CMake flags now point at the 2.1.3 pin nixpkgs'
+derivation already used.
+
+**The stdlib change that mattered: `String`'s `BEq` and `Nat`'s `beq` lemmas are now
+classical.** 29 theorems started reporting `[propext, Classical.choice, Quot.sound]`.
+Two distinct causes, both measured:
+
+- `beq_iff_eq` and `beq_eq_false_iff_ne` _state_ `[propext]` and _use_
+  `Classical.choice` at `Nat`. Replaced by `beq_true_iff_eq` / `beq_false_iff_ne`,
+  which go through the definitional reduction `(a == b) = decide (a = b)` and then
+  `decide_eq_true_eq` / `decide_eq_false_iff_not`. Both are `[propext]`-only, and
+  `isZeroDigit_eq_true_iff` is now _stronger_ than before (`[propext]`, not
+  `[propext, Quot.sound]`). This fixed 21 of the 29.
+- **`allInstances_cover`'s Bool conjunct is inherently classical, and its docstring
+  was lying.** `String`'s `BEq` is not `String.decEq` — it is built from
+  `Std.LinearOrderPackage`, whose `le_total` is classical
+  (`#print axioms String.instLinearOrderPackage` → `[propext, Classical.choice,
+Quot.sound]`). So `runNames.all (fun n => !runThenTailNames.contains n) = true`
+  carries `Classical.choice` **in its statement**, and no proof can remove it; the
+  one bridge, `List.contains_eq_mem`, needs the same classical `LawfulBEq`. The old
+  comment claimed `[propext, Quot.sound]`-only and that claim is now recorded as
+  refuted. The law is **restated in `Prop`** — `∀ n, n ∈ runNames → n ∉
+runThenTailNames` — which is **strictly stronger** (it states the real claim rather
+  than a reduction of it) and `[propext, Quot.sound]`-only. Same reasoning as the
+  `Perm` → append decision this law already records.
+
+**The gate delta.** Six `eq_def` lemmas are no longer public
+(`Base32.b32Split`, `b32Split_ofBytes`, `Base64.b64Split`, `b64Split_ofBytes`,
+`Radix.natVal`, `Radix.toNat`) and are deleted from the allowlist; three theorems are
+added (`beq_true_iff_eq`, `beq_false_iff_ne`, `cover_names_eq`) and pinned.
+
+```
+basen 761 = 707 + 54   (was 764 = 704 + 60)
+defs  185 = 167 + 18   (unchanged)
+```
+
+`Classical.choice` appears nowhere, and all four gate arms are green.
+
 ## 2026-11-24 — A strict numeral reader, beside the lax fold
 
 `basen-consumer-surface` §4. `BaseN/RadixCodec.lean` gains `isCanonical`, `isDigitsOnly`,

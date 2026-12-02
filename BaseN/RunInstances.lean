@@ -198,6 +198,12 @@ drift). -/
 def runNames : List String := runInstances.map (fun p => p.1)
 def runThenTailNames : List String := runThenTailInstances.map (fun p => p.1)
 
+/-- The two name lists, stated exactly. Read by the disjointness law below so it does
+not restate the maps. -/
+theorem cover_names_eq :
+    runNames = ["bit", "quartet", "oct", "dig", "hex"]
+      ∧ runThenTailNames = ["b32", "b64"] := ⟨rfl, rfl⟩
+
 /-- **The seven bases are covered exactly once, across the two lists.**
 
 The names are disjoint, and together they are the literal seven — so a base dropped
@@ -209,17 +215,75 @@ list occurs in the second`; coverage is an **equality against the literal seven*
 the union has no eighth name and no duplicate either. A `≥` on either side would let a
 base be counted twice, or a name be invented, while the total still agreed.
 
-**Why an equality and not `Perm`.** `Perm` states the same content — the union *is*
-these seven, in some order — and the first draft used it. `decide` closes it, but the
-result reports `[propext, Classical.choice, Quot.sound]`: `Perm` is a dependent
-inductive over a list whose element equality needs a classical instance on the way
-down, which is the shape this repo's `Classical.choice` trap catalogue records. The
-concatenation equality has the same strength and is `[propext, Quot.sound]`-only, so
+**Disjointness is in `Prop` (`List.Mem`), not in `Bool` (`List.contains`), and that
+is a correction.** The previous statement was
+`runNames.all (fun n => !runThenTailNames.contains n) = true` and its comment claimed
+`[propext, Quot.sound]`-only. **That claim was false** (measured 2026-12-02 under Lean
+4.36.0): it reports `[propext, Classical.choice, Quot.sound]`, and the leak is in the
+*statement*, not the proof — even `def T := (["b32"] : List String).contains "bit" =
+false` carries `Classical.choice`. The cause is `String`'s `BEq`: it is not
+`String.decEq`, it is built from `Std.LinearOrderPackage` whose `le_total` is
+classical (`#print axioms String.instLinearOrderPackage` → `[propext, Classical.choice,
+Quot.sound]`). No proof of a `contains`-shaped statement can avoid it, and
+`List.contains_eq_mem` — the only bridge from the `Bool` form to the `Prop` one — needs
+the same classical `LawfulBEq`.
+
+The `Prop` form is therefore **strictly stronger and axiom-clean**: it states the real
+claim (`∀ n ∈ runNames, n ∉ runThenTailNames`) rather than a reduction of it, and
+reports `[propext, Quot.sound]`-only. Same reasoning as the `Perm` → append decision
+recorded below.
+
+**Why the coverage half is an equality and not `Perm`.** `Perm` states the same content
+— the union *is* these seven, in some order — and the first draft used it. `decide`
+closes it, but the result reports `[propext, Classical.choice, Quot.sound]`: `Perm` is
+a dependent inductive over a list whose element equality needs a classical instance on
+the way down, which is the shape this repo's `Classical.choice` trap catalogue records.
+The concatenation equality has the same strength and is `[propext, Quot.sound]`-only, so
 it is what ships. **Fixed cost version, stronger reading:** the order is now pinned
 too, which is the same guarantee `radixInstances_radices` gives. -/
 theorem allInstances_cover :
-    runNames.all (fun n => !runThenTailNames.contains n) = true
+    (∀ n, n ∈ runNames → n ∉ runThenTailNames)
   ∧ runNames ++ runThenTailNames = ["bit", "quartet", "oct", "dig", "hex", "b32", "b64"] := by
-  decide
+  refine ⟨?_, ?_⟩
+  · obtain ⟨h1, h2⟩ := cover_names_eq
+    intro n hn
+    rw [h1, List.mem_cons, List.mem_cons, List.mem_cons, List.mem_cons, List.mem_cons,
+      List.mem_nil_iff] at hn
+    rw [h2]
+    -- `n` is one of the five names; `Mem` then reduces to a disjunction of equalities.
+    rcases hn with hb | hq | ho | hd | hh | h
+    · subst hb; intro hmem
+      rw [List.mem_cons, List.mem_cons] at hmem
+      rcases hmem with a | b | c
+      · exact absurd a (by decide)
+      · exact absurd b (by decide)
+      · exact List.not_mem_nil c
+    · subst hq; intro hmem
+      rw [List.mem_cons, List.mem_cons] at hmem
+      rcases hmem with a | b | c
+      · exact absurd a (by decide)
+      · exact absurd b (by decide)
+      · exact List.not_mem_nil c
+    · subst ho; intro hmem
+      rw [List.mem_cons, List.mem_cons] at hmem
+      rcases hmem with a | b | c
+      · exact absurd a (by decide)
+      · exact absurd b (by decide)
+      · exact List.not_mem_nil c
+    · subst hd; intro hmem
+      rw [List.mem_cons, List.mem_cons] at hmem
+      rcases hmem with a | b | c
+      · exact absurd a (by decide)
+      · exact absurd b (by decide)
+      · exact List.not_mem_nil c
+    · subst hh; intro hmem
+      rw [List.mem_cons, List.mem_cons] at hmem
+      rcases hmem with a | b | c
+      · exact absurd a (by decide)
+      · exact absurd b (by decide)
+      · exact List.not_mem_nil c
+    · exact h.elim
+  · unfold runNames runThenTailNames runInstances runThenTailInstances
+    decide
 
 end BaseN.RunInstances

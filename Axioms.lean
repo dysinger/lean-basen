@@ -42,12 +42,12 @@ So every number below is now checked against the environment by `headerNumbers`,
 three separate claims: the pin total, its `BaseN`/`Codec` split, and the footprint
 distribution's three-way split. If this paragraph drifts, the build names the figure.
 
-The file carries **707 pins**: **704** are `BaseN.*` laws and **3** are `Codec.*`
+The file carries **710 pins**: **707** are `BaseN.*` laws and **3** are `Codec.*`
 (`roundtrip`, `bidir`, `decode_spec`) — the *dependency's* laws, pinned for discipline
 and outside this repo's own universe. `publicTheorems` walks only `BaseN`, so the
-gate's own universe is **764 = 704 + 60 allowlisted**. The 704 `BaseN` pinned
-footprints are 568 `[propext, Quot.sound]`, 87 `[propext]`-only and 49 axiom-free
-(568 + 87 + 49 = 704), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
+gate's own universe is **761 = 707 + 54 allowlisted**. The 704 `BaseN` pinned
+footprints are 568 `[propext, Quot.sound]`, 90 `[propext]`-only and 49 axiom-free
+(568 + 90 + 49 = 707), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
 `Classical.choice` appears nowhere. (`gatedNames` entries that report no axioms are
 **not** the same count as "axiom-free blocks" — a `gatedNames` entry can carry several
 blocks, and an allowlisted name carries none — so "axiom-free blocks" and "axiom-free
@@ -63,8 +63,8 @@ coverage is not §3.5 coverage** — the gate says a law's *logic* is clean; tha
 *behaviour* is canonical is what §4's theorems now pin, and before §4 three of the
 four non-canonical tail shapes had neither.
 
-Adding a law therefore means adding its gate. It is **711** `#print axioms` blocks
-today against **704** `gatedNames` entries, and the **seven** extras decompose by
+Adding a law therefore means adding its gate. It is **714** `#print axioms` blocks
+today against **707** `gatedNames` entries, and the **seven** extras decompose by
 cause: **3** are the `Codec.*` laws, which are outside this gate's namespace, and
 **4** are the compiler-emitted `eq_def` theorems for `digitTail`, `isDigits`, `strip`
 and `varintPass`, which need a block for the *footprint* **and** an allowlist entry
@@ -1621,18 +1621,18 @@ the `BaseN` namespace:
 
 | side | count |
 | --- | --- |
-| public theorems in the `BaseN` namespace | **764** |
-| pinned by a `#guard_msgs` above (`gatedNames`) | **704** |
-| allowlisted (`generatedAuxAllowlist`) | **60** |
+| public theorems in the `BaseN` namespace | **761** |
+| pinned by a `#guard_msgs` above (`gatedNames`) | **707** |
+| allowlisted (`generatedAuxAllowlist`) | **54** |
 | un-gated and unlisted | **0** |
 
-764 = 704 + 60, with no third route. Of the 60 allowlisted, **49** are the ones the
+761 = 707 + 54, with no third route. Of the 54 allowlisted, **43** are the ones the
 suffix classifier drops (`*.inj` ×10, `*.injEq` ×10, `*.sizeOf_spec` ×12, `*.eq_def`
-×17) and **11** are the hand-reviewed ones that the classifier does *not* match
+×11) and **11** are the hand-reviewed ones that the classifier does *not* match
 (`brecOn.eq` ×2, `*.go` ×6, `Run.step`, `RunThenTail.step`, `RunThenTail.htail`) — the
 `*.go` helpers are the trap, since `.go` is not in the suffix list, so they land on the
 kept side and only `partition` catches them. **All three numbers are asserted
-part-by-part** (`49 + 11 = 60`) and the per-suffix split with them, because this
+part-by-part** (`43 + 11 = 54`) and the per-suffix split with them, because this
 paragraph once said `46 + 14`: the total was right and the parts were wrong, which a
 total-only assertion cannot see (`docs-truth-closure` §3.2, design D3). The three
 `RunThenTail.mk.{inj,injEq,sizeOf_spec}` were listed here as *unmatched* and are in fact
@@ -2131,19 +2131,13 @@ def generatedAuxAllowlist : Array Name := #[
 -- is regenerated automatically whenever the body changes.
   `BaseN.Base32.b32BytesOf.eq_def,
   `BaseN.Base32.b32OfBytes.eq_def,
-  `BaseN.Base32.b32Split.eq_def,
-  `BaseN.Base32.b32Split_ofBytes.eq_def,
   `BaseN.Base64.b64BytesOf.eq_def,
   `BaseN.Base64.b64OfBytes.eq_def,
-  `BaseN.Base64.b64Split.eq_def,
-  `BaseN.Base64.b64Split_ofBytes.eq_def,
 
 -- **`*.eq_def` for the three `Nat`-level helpers** (`basen-radix`) — the
 -- compiled-body equations of `natDigits`, `natVal` and `toNat`. Same reason as the
 -- eight above: they unfold a definition the source already states.
   `BaseN.Radix.natDigits.eq_def,
-  `BaseN.Radix.natVal.eq_def,
-  `BaseN.Radix.toNat.eq_def,
 
 -- **`*.eq_def` for `RadixCodec`'s three `match`-defs** (`basen-radix` §2.2c) — same
 -- reason again, and these are the ones the module's own proofs consume rather than
@@ -2507,7 +2501,13 @@ the theorem table's `expectedPub` asserts the total it feeds into. -/
 /-- info: 'BaseN.RadixCodec.isDigits_strip_false' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms BaseN.RadixCodec.isDigits_strip_false
-/-- info: 'BaseN.RadixCodec.isZeroDigit_eq_true_iff' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'BaseN.RadixCodec.beq_false_iff_ne' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.beq_false_iff_ne
+/-- info: 'BaseN.RadixCodec.beq_true_iff_eq' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.beq_true_iff_eq
+/-- info: 'BaseN.RadixCodec.isZeroDigit_eq_true_iff' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms BaseN.RadixCodec.isZeroDigit_eq_true_iff
 /-- info: 'BaseN.RadixCodec.isZeroDigit_not_blank' depends on axioms: [propext, Quot.sound] -/
@@ -2976,6 +2976,9 @@ section grows in even steps. The base-2 pair below is the template. -/
 /-- info: 'BaseN.RunInstances.runThenTailInstances_members' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms BaseN.RunInstances.runThenTailInstances_members
+/-- info: 'BaseN.RunInstances.cover_names_eq' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RunInstances.cover_names_eq
 /-- info: 'BaseN.RunInstances.allInstances_cover' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms BaseN.RunInstances.allInstances_cover
@@ -3716,6 +3719,8 @@ def gatedNames : List Lean.Name := [
   `BaseN.RadixCodec.isDigits_iff,
   `BaseN.RadixCodec.isDigits_of_toNat,
   `BaseN.RadixCodec.isDigits_strip_false,
+  `BaseN.RadixCodec.beq_false_iff_ne,
+  `BaseN.RadixCodec.beq_true_iff_eq,
   `BaseN.RadixCodec.isZeroDigit_eq_true_iff,
   `BaseN.RadixCodec.isZeroDigit_not_blank,
   `BaseN.RadixCodec.isZeroDigit_ofNat_zero,
@@ -3845,6 +3850,7 @@ def gatedNames : List Lean.Name := [
   `BaseN.RunInstances.runThenTailInstances_length,
   `BaseN.RunInstances.runThenTailInstances_members,
   `BaseN.RunInstances.allInstances_cover,
+  `BaseN.RunInstances.cover_names_eq,
   `BaseN.RadixCodec.isCanonical_iff,
   `BaseN.RadixCodec.isDigitsOnly_iff,
   `BaseN.RadixCodec.isDigitsOnly_implies_isCanonical,
@@ -4103,9 +4109,9 @@ run_cmd do
   let gated := BaseNAxioms.gatedNames.length
   let allow := BaseNAxioms.generatedAuxAllowlist.size
   -- Keep these in lockstep with the "universe, as measured" table above.
-  let expectedPub := 764
-  let expectedGated := 704
-  let expectedAllow := 60
+  let expectedPub := 761
+  let expectedGated := 707
+  let expectedAllow := 54
   let mut bad : Array String := #[]
   if pub.size != expectedPub then
     bad := bad.push s!"public theorems: table says {expectedPub}, environment has {pub.size}"
@@ -4117,10 +4123,10 @@ run_cmd do
     bad := bad.push s!"table does not add up: {gated} + {allow} != {pub.size}"
   -- **The allowlist's decomposition is asserted part-by-part and as a sum**
   -- (`docs-truth-closure` §3.2, design D3). The prose said `46 + 14` while the truth is
-  -- `49 + 11`: the **total `60` was right and the parts were wrong**, which is the exact
+  -- `43 + 11`: the **total `54` was right and the parts were wrong**, which is the exact
   -- shape `AGENTS.md` records ("a correct total with wrong parts; only the sum was
   -- wrong"). A total-only assertion cannot see it — the grand total is already asserted
-  -- by `expectedAllow := 60` and the sub-parts were not, which is how they survived.
+  -- by `expectedAllow := 54` and the sub-parts were not, which is how they survived.
   --
   -- So three numbers are asserted here, and the classifier is the single source: the
   -- matched side is computed by running `isGeneratedAux` over the allowlist, and the
@@ -4130,7 +4136,7 @@ run_cmd do
   let allowList := BaseNAxioms.generatedAuxAllowlist
   let matchedNames := allowList.filter (fun n => BaseNAxioms.isGeneratedAux n)
   let unmatchedNames := allowList.filter (fun n => !BaseNAxioms.isGeneratedAux n)
-  let expectedMatched := 49
+  let expectedMatched := 43
   let expectedUnmatched := 11
   if matchedNames.size != expectedMatched then
     bad := bad.push s!"allowlist decomposition: prose says {expectedMatched} matched by the suffix classifier, the list has {matchedNames.size}"
@@ -4141,7 +4147,7 @@ run_cmd do
   -- The per-suffix split the prose states.
   let suffixCount (suf : String) : Nat :=
     (allowList.filter (fun n => n.components.getLast!.toString == suf)).size
-  let expectedSuffix : List (String × Nat) := [("inj", 10), ("injEq", 10), ("sizeOf_spec", 12), ("eq_def", 17)]
+  let expectedSuffix : List (String × Nat) := [("inj", 10), ("injEq", 10), ("sizeOf_spec", 12), ("eq_def", 11)]
   for (suf, want) in expectedSuffix do
     if suffixCount suf != want then
       bad := bad.push s!"allowlist decomposition: prose says `*.{suf}` ×{want}, the list has {suffixCount suf}"
@@ -4203,10 +4209,10 @@ run_cmd do
   -- The sentence names two counts and states a relation; asserting only the sum
   -- leaves both free to drift together while the prose goes stale, which is exactly
   -- what happened (`440 against 437` vs a truth of `443 / 440`).
-  let statedPrintBlockCount := 711
-  let statedGatedNamesCount := 704
+  let statedPrintBlockCount := 714
+  let statedGatedNamesCount := 707
   -- **The prose's two figures and their `seven`-extras decomposition are one claim**
-  -- (`docs-truth-closure` §3.1). The header says "711 blocks against 704 `gatedNames`,
+  -- (`docs-truth-closure` §3.1). The header says "714 blocks against 707 `gatedNames`,
   -- and the seven extras decompose: 3 `Codec.*` outside this namespace + 4 compiler
   -- `eq_def` blocks". A sentence whose difference is self-consistent reads as measured,
   -- which is why it said `698` against `691` for six landings while both absolutes were
@@ -4250,7 +4256,7 @@ run_cmd do
   -- them; `gatedNames` does not contain them, so no subtraction is needed — this is
   -- measured, not assumed: a mismatch below prints all four.
   let statedDistPS := 568
-  let statedDistP := 87
+  let statedDistP := 90
   let statedDistZ := 49
   if distPS != statedDistPS then
     bad := bad.push s!"distribution says {statedDistPS} [propext, Quot.sound], measured {distPS}"
