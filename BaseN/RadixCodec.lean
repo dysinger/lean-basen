@@ -812,10 +812,10 @@ spelling name a number at all?" — and two different consumers want two differe
 predicates from it. Naming both, and stating their relation, is what stops a caller
 from guessing which one a function used:
 
-* **`isCanonical b ds`** is `basen`'s own semantics: `ds` is a fixed point of the
+* **`isReduced b ds`** is `basen`'s own semantics: `ds` is a fixed point of the
   normaliser, i.e. a member of the quotient's image. Leading zeros and leading blanks
-  are **absorbed**, so `isCanonical 10 "007" = true` and `isCanonical 10 " 7" = true`.
-* **`isDigitsOnly b ds`** is the narrower, *numeral-internal* fact: canonical **and**
+  are **absorbed**, so `isReduced 10 "007" = true` and `isReduced 10 " 7" = true`.
+* **`isNumeralSpelling b ds`** is the narrower, *numeral-internal* fact: canonical **and**
   spelled with alphabet bytes only. It rejects `"007"` (the quotient collapses it) and
   also rejects `" 7"` (a blank is not in any alphabet).
 
@@ -824,32 +824,32 @@ genuine fork: `basen`'s quotient says it denotes `7` (leading whitespace is
 information-free variation, and `trimFor` proves it), while a wire-format grammar says
 a blank is not a digit. Both readings are right about different questions, so they get
 separate names and a theorem (`isDigitsOnly_implies_isCanonical`) rather than one name
-and a documented guess. `numeralText` below takes the second, because that is what a
+and a documented guess. `readNumeral` below takes the second, because that is what a
 text parser wants.
 
 **Why not name it after RFC 3986.** `lean-ip` needs `"010"` rejected, and
-`isCanonical` already does that (`trimFor 10 "010"` collapses to `"10"`). What
+`isReduced` already does that (`trimFor 10 "010"` collapses to `"10"`). What
 `lean-ip` adds is "no whitespace inside a dec-octet", which is a fact about the RFC's
 `dec-octet` production, not about this quotient. `[S3]`/`[W5]` put concrete formats in
 their own packages, so the predicate is named for what it is and a consumer cites its
 own grammar when it *chooses* it. -/
 
-/-- `isCanonical b ds` — `ds` is already the canonical form `trimFor` produces.
+/-- `isReduced b ds` — `ds` is already the canonical form `trimFor` produces.
 
 Stated as the **equality** `trimFor b ds = some ds` rather than `isNumeral`'s
 `isSome`, because the equality is what a caller needs: it says `ds` is not merely
 *accepted* but already *in* the quotient's image, so passing it back through `trimFor`
 is the identity (`trimFor_idem`). -/
-def isCanonical (b : Nat) (ds : List UInt8) : Bool := decide (trimFor b ds = some ds)
+def isReduced (b : Nat) (ds : List UInt8) : Bool := decide (trimFor b ds = some ds)
 
-/-- `isDigitsOnly b ds` — `ds` is canonical **and** contains no blank byte.
+/-- `isNumeralSpelling b ds` — `ds` is canonical **and** contains no blank byte.
 
-This is the predicate a text parser wants: it rejects a leading zero (as `isCanonical`
-does) *and* a leading blank. Defined in terms of `isCanonical` so the two cannot drift,
+This is the predicate a text parser wants: it rejects a leading zero (as `isReduced`
+does) *and* a leading blank. Defined in terms of `isReduced` so the two cannot drift,
 with the blank test as `List.any`'s negation so the predicate is decidable without a
 `Classical.choice`-flavoured `∃` (see `exists_blank_iff` for the equivalence with the
 `Prop` form). -/
-def isDigitsOnly (b : Nat) (ds : List UInt8) : Bool := isCanonical b ds && !ds.any isBlank
+def isNumeralSpelling (b : Nat) (ds : List UInt8) : Bool := isReduced b ds && !ds.any isBlank
 
 /-! ## Blank bytes and alphabet bytes are disjoint
 
@@ -2251,29 +2251,29 @@ theorem trailing_data_rejected {b : Nat} (hr : IsRadix b) (t : List UInt8) {c : 
           exact absurd hlast (by simp)
     rw [ite_eq_right (by rw [hf]; simp)]
 
-/-! ## The two predicates' laws, and the strict reader `numeralText`
+/-! ## The two predicates' laws, and the strict reader `readNumeral`
 
 The fork the predicates name is measured here as theorems, not documented as prose:
 the quotient accepts `"007"` and `" 7"`, the strict reader accepts neither, and the
 relation between them is one direction of implication — never an equivalence, because
-`isCanonical` is strictly wider on the blanks. -/
+`isReduced` is strictly wider on the blanks. -/
 
-/-- **`isDigitsOnly` implies `isCanonical`** — the relation the two names stand in.
+/-- **`isNumeralSpelling` implies `isReduced`** — the relation the two names stand in.
 
-Strictly one-directional: `isCanonical 10 " 7" = true` while `isDigitsOnly 10 " 7" =
+Strictly one-directional: `isReduced 10 " 7" = true` while `isNumeralSpelling 10 " 7" =
 false`, so a converse would be false and is not stated. This is the whole content of
 "they are different predicates, not one stricter than the other": the strict one is a
 *conjunction* with a blank test, and the blank test is the part the quotient does not
 have. -/
 theorem isDigitsOnly_implies_isCanonical {b : Nat} {ds : List UInt8}
-    (h : isDigitsOnly b ds = true) : isCanonical b ds = true := by
-  unfold isDigitsOnly at h
+    (h : isNumeralSpelling b ds = true) : isReduced b ds = true := by
+  unfold isNumeralSpelling at h
   exact (Bool.and_eq_true_iff.1 h).1
 
-/-- `isDigitsOnly` unfolds to its two conjuncts, as a `Bool` equivalence. -/
+/-- `isNumeralSpelling` unfolds to its two conjuncts, as a `Bool` equivalence. -/
 theorem isDigitsOnly_iff {b : Nat} {ds : List UInt8} :
-    isDigitsOnly b ds = true ↔ isCanonical b ds = true ∧ ds.any isBlank = false := by
-  unfold isDigitsOnly
+    isNumeralSpelling b ds = true ↔ isReduced b ds = true ∧ ds.any isBlank = false := by
+  unfold isNumeralSpelling
   rw [Bool.and_eq_true_iff]
   constructor
   · rintro ⟨h1, h2⟩
@@ -2281,136 +2281,33 @@ theorem isDigitsOnly_iff {b : Nat} {ds : List UInt8} :
   · rintro ⟨h1, h2⟩
     exact ⟨h1, decide_eq_true h2⟩
 
-/-- `isCanonical` unfolds to the equality it decides. -/
+/-- `isReduced` unfolds to the equality it decides. -/
 theorem isCanonical_iff {b : Nat} {ds : List UInt8} :
-    isCanonical b ds = true ↔ trimFor b ds = some ds := by
-  unfold isCanonical
+    isReduced b ds = true ↔ trimFor b ds = some ds := by
+  unfold isReduced
   exact decide_eq_true_iff
 
 /-- Canonical means the normaliser is the identity on it — `trimFor_idem` restated at
-the predicate. This is what makes `isCanonical` the quotient's *image* rather than a
+the predicate. This is what makes `isReduced` the quotient's *image* rather than a
 filter that happens to accept. -/
 theorem trimFor_isCanonical {b : Nat} {ds : List UInt8} (h : trimFor b ds = some ds) :
     trimFor b (normF b ds) = some (normF b ds) := by
   rw [normF_of_trim h]
   exact trimFor_idem h
 
-/-- **`numeralText b ds` — the strict numeral reader.**
-
-Yields the number `ds` denotes, or `none` if `ds` is not a strict numeral. Strict means
-`isDigitsOnly`: canonical (`isCanonical` — no leading zero) **and** blank-free. So at
-radix 10 it accepts `"7"` and rejects `"007"`, `" 7"`, `"7 "`, `""` and `"x"`.
-
-**Why a function and not an `Iso` or a `Codec`.** Not an `Iso`: the reader is not
-injective on raw syntax (`"007"` has no image), so its inverse law would be the lax
-law plus a guard — weaker than `numeralIso`, which is already proved. Not a `Codec`: a
-numeral's length is not bounded by the description, so the natural `Codec` encoding is
-the `relRepeat` triple, which returns a run where a caller wants a `Nat`.
-
-**It is added beside `toNat`, never over it.** `toNat` is the lax fold and must keep
-accepting leading zeros — folding the two together would make the lax path reject input
-it has to accept. -/
-def numeralText (b : Nat) (ds : List UInt8) : Option Nat :=
-  if isDigitsOnly b ds then toNat b ds else none
-
-/-- **The contract, in the `some`-form.**
-
-`numeralText b ds = some n` exactly when `ds` is a strict numeral **and** the lax fold
-yields exactly `n`. Both halves are needed and neither is a restatement of the other:
-the first says which spellings are admitted, the second says which number they name.
-
-**Why `some` and not `isSome`.** An `isSome`-shaped contract is satisfied by
-`none`/`none`, so it would say "both accept or both reject" and hide *which number is
-produced* — the thing a reader is for. The `some`-form names it.
-
-**This is not the plan's original statement.** That was the biconditional
-`numeralText b ds = toNat b ds ↔ trimFor b ds = some ds`, and it is **false on
-`"007"`**: `trimFor 10 "007"` collapses to `some "7" ≠ some "007"`, so the
-right-hand side is false while the left is `numeralText 10 "007" = none` against
-`toNat 10 "007" = some 7`, also false — the `↔` holds there only by both sides being
-false, and it fails for `" 7"`, where `numeralText` rejects but `toNat` rejects too
-while `trimFor` *accepts*. The measured table is in the change's `design.md` D3; the
-`some`-form above is the true statement and the one this reader exists for. -/
-theorem numeralText_spec {b : Nat} {ds : List UInt8} {n : Nat} :
-    numeralText b ds = some n ↔ isDigitsOnly b ds = true ∧ toNat b ds = some n := by
-  unfold numeralText
-  by_cases h : isDigitsOnly b ds = true
-  · rw [ite_eq_left h]
-    exact ⟨fun hp => ⟨h, hp⟩, fun hp => hp.2⟩
-  · rw [ite_eq_right h]
-    constructor
-    · intro hp; exact absurd hp (by simp)
-    · rintro ⟨h', _⟩; exact absurd h' h
-
-/-- **`"007"` is a spelling that *reaches* the canonical form, not one that is it.**
-
-Three separate facts, because each is a different one and conflating them is what the
-plan originally did:
-
-1. the strict reader **rejects** it (`numeralText 10 "007" = none`);
-2. the lax fold still reads it (`toNat 10 "007" = some 7`) — the reader is strict, the
-   fold is lax;
-3. the quotient's canonicality predicate says it is **not** canonical
-   (`isCanonical 10 "007" = false`), because `trimFor 10 "007" = some [0x37]`, i.e.
-   `"007"` collapses **to** `[0x37]` rather than being a fixed point.
-
-Fact 3 is the one the plan mis-stated: `design.md` D3's parenthetical called `"007"`
-"canonical under `trimFor`", and §4.2 listed `isCanonical 10 "007" = true`. Both are
-false of `isCanonical`'s own definition (`trimFor b ds = some ds`), which is also what
-the live spec says — its "Three spellings are one value" scenario names `"007"` as one
-of the three *variations presented* whose canonical numeral is `"7"`. A canonical
-representative is a **fixed point**; a spelling that collapses into it is not.
-
-Byte vectors are `String.toList`-derived, never typed. -/
-theorem numeralText_rejects_leading_zero :
-    numeralText 10 [0x30, 0x30, 0x37] = none
-  ∧ toNat 10 [0x30, 0x30, 0x37] = some 7
-  ∧ isCanonical 10 [0x30, 0x30, 0x37] = false := by
-  exact ⟨by decide, by decide, by decide⟩
-
-/-- And the reader accepts the canonical spelling the quotient's image holds — the
-fixed point `[0x37]`, which `isCanonical` also holds true of. -/
-theorem numeralText_accepts_canonical :
-    numeralText 10 [0x37] = some 7 ∧ isCanonical 10 [0x37] = true :=
-  ⟨(numeralText_spec (ds := [0x37]) (b := 10)).2 ⟨by decide, by decide⟩, by decide⟩
-
-/-- The reader rejects a blank-led spelling, and the quotient's predicate also calls it
-non-canonical — `trimFor 10 " 7" = some [0x37]`, so `" 7"` is a variation, not a fixed
-point. This is the case the plan also mis-stated (§4.2 said `isCanonical 10 " 7" =
-true`).
-
-**This is where the two predicates genuinely fork, and it is the fork D3's prose is
-right about:** `isDigitsOnly` and `isCanonical` both reject `" 7"`, but they reject it
-on *different grounds* — `isCanonical` because it is not the fixed point,
-`isDigitsOnly` because it also contains a blank. On `"007"` they agree for a single
-reason (neither is canonical). The predicates differ, and the reason they differ is
-visible on a spelling like `" 7"` only via which conjunct fails. -/
-theorem numeralText_rejects_leading_blank :
-    numeralText 10 [0x20, 0x37] = none
-  ∧ isCanonical 10 [0x20, 0x37] = false
-  ∧ isDigitsOnly 10 [0x20, 0x37] = false := by
-  exact ⟨by decide, by decide, by decide⟩
-
-/-- The reader rejects the empty input — which the lax fold does **not**, `toNat b []`
-being `some 0` as a by-product of its base case. The asymmetry is why this is its own
-law rather than a corollary. -/
-theorem numeralText_rejects_nil : numeralText 10 [] = none ∧ toNat 10 [] = some 0 := by
-  refine ⟨by decide, ?_⟩
-  decide
-
 /-! ## The wire reader: `readNumeralDigits` and `readNumeralNat`
 
 **Home, decided here (task 4.1 of `codec-consumer-surface`).** These live in
-`RadixCodec.lean` beside `numeralText`, not in a new `BaseN/Numeral/Reader.lean`. The
+`RadixCodec.lean` beside `readNumeral`, not in a new `BaseN/Numeral/Reader.lean`. The
 file is 2401 lines at the change's start, so the seam was real and worth asking about;
 the answer is that the reader is *made of* this file's vocabulary — `digitVal`, `toNat`,
-`isCanonical` and their laws — and a new module would either duplicate those imports or
-split `numeralText` from the reader that subsumes it. The added surface is ~90 lines, an
+`isReduced` and their laws — and a new module would either duplicate those imports or
+split `readNumeral` from the reader that subsumes it. The added surface is ~90 lines, an
 order of magnitude below the 2382-line file it would have split.
 
-**Why a second reader at all.** `numeralText` imposes `isReduced`-style canonicality on
+**Why a second reader at all.** `readNumeral` imposes `isReduced`-style canonicality on
 **every** radix, and that rule is `dec-octet`'s, not a fact about numerals: RFC 3986's
-`hexdig` has no leading-zero rule, so `"0007"` is a legal IPv6 group and `numeralText 16
+`hexdig` has no leading-zero rule, so `"0007"` is a legal IPv6 group and `readNumeral 16
 "0007" = none` rejects the text parser's second-commonest numeral. The wire reader takes
 a **digit-count bound** instead of a canonicality rule, which is what every grammar that
 actually appears on a wire states. -/
@@ -2458,7 +2355,7 @@ bound** (`dec-octet`'s `0..255`). Returns a `Fin (n + 1)` so the bound is in the
 and a caller cannot drop it.
 
 Rejects on the bound (`"256"` at `hi = 3`, `n = 255`) and rejects a non-alphabet
-spelling; it does **not** reject `"010"` — that is `numeralText`'s canonicality rule,
+spelling; it does **not** reject `"010"` — that is `readNumeral`'s canonicality rule,
 which is `dec-octet`'s *other* convention and is stated there. -/
 def readNumeralNat (b : Nat) (hi : Nat) (n : Nat) (ds : List UInt8) : Option (Fin (n + 1)) :=
   (readNumeralDigits b hi ds).bind fun v =>
@@ -2509,10 +2406,10 @@ radix. `[propext, Quot.sound]`-only.
 Composed from the layers that already prove the halves: `trimFor_ofNat` (the encoder's
 output is a fixed point) and `ofNat_isBlank_false` (no byte of it is a blank). The
 `List.any`-based form of the blank test is what keeps this choice-free — the `∃`-form
-would need `Classical.choice` to negate, the same reason `isDigitsOnly` is defined with
+would need `Classical.choice` to negate, the same reason `isNumeralSpelling` is defined with
 `List.any`. -/
 theorem isDigitsOnly_ofNat {b n : Nat} (hr : IsRadix b) :
-    isDigitsOnly b (ofNat b n) = true := by
+    isNumeralSpelling b (ofNat b n) = true := by
   rw [isDigitsOnly_iff, isCanonical_iff]
   refine ⟨trimFor_ofNat hr, ?_⟩
   rw [List.any_eq_false]
@@ -2528,7 +2425,183 @@ digits-only `ds` is canonical, so this theorem pins `ds` to the encoder's output
 Restated from `fixed_eq_ofNat` at the predicate a consumer uses, so a leaf cites *this*
 rather than reaching into `trimFor`'s internals. -/
 theorem eq_ofNat_of_toNat {b : Nat} (hr : IsRadix b) {ds : List UInt8} {n : Nat}
-    (hdig : isDigitsOnly b ds = true) (h : toNat b ds = some n) : ds = ofNat b n :=
+    (hdig : isNumeralSpelling b ds = true) (h : toNat b ds = some n) : ds = ofNat b n :=
   fixed_eq_ofNat hr (isCanonical_iff.1 (isDigitsOnly_implies_isCanonical hdig)) h
+
+/-- **`readNumeral b ds` — the strict numeral reader.**
+
+Yields the number `ds` denotes, or `none` if `ds` is not a strict numeral. Strict means
+`isNumeralSpelling`: canonical (`isReduced` — no leading zero) **and** blank-free. So at
+radix 10 it accepts `"7"` and rejects `"007"`, `" 7"`, `"7 "`, `""` and `"x"`.
+
+**Why a function and not an `Iso` or a `Codec`.** Not an `Iso`: the reader is not
+injective on raw syntax (`"007"` has no image), so its inverse law would be the lax
+law plus a guard — weaker than `numeralIso`, which is already proved. Not a `Codec`: a
+numeral's length is not bounded by the description, so the natural `Codec` encoding is
+the `relRepeat` triple, which returns a run where a caller wants a `Nat`.
+
+**It is added beside `toNat`, never over it.** `toNat` is the lax fold and must keep
+accepting leading zeros — folding the two together would make the lax path reject input
+it has to accept.
+
+**It is `readNumeralDigits` filtered by canonicality** (task 4.4 of
+`codec-consumer-surface`): the count bound is the spelling's own length, so the wire
+reader's other half is `rfl`-satisfied and the only rule this reader adds is `isReduced`
+plus blank-freedom. That is the honest decomposition — `readNumeral` is the strict
+sub-case of the wire reader, not a second parser — and it is why the two share a
+contract shape (`readNumeralDigits_spec` supplies the value half). -/
+def readNumeral (b : Nat) (ds : List UInt8) : Option Nat :=
+  -- the wire reader at the spelling's own count, filtered by the canonicality rule
+  if isNumeralSpelling b ds then readNumeralDigits b ds.length ds else none
+
+/-- **The contract, in the `some`-form.**
+
+`readNumeral b ds = some n` exactly when `ds` is a strict numeral **and** the lax fold
+yields exactly `n`. Both halves are needed and neither is a restatement of the other:
+the first says which spellings are admitted, the second says which number they name.
+
+**Why `some` and not `isSome`.** An `isSome`-shaped contract is satisfied by
+`none`/`none`, so it would say "both accept or both reject" and hide *which number is
+produced* — the thing a reader is for. The `some`-form names it.
+
+**This is not the plan's original statement.** That was the biconditional
+`readNumeral b ds = toNat b ds ↔ trimFor b ds = some ds`, and it is **false on
+`"007"`**: `trimFor 10 "007"` collapses to `some "7" ≠ some "007"`, so the
+right-hand side is false while the left is `readNumeral 10 "007" = none` against
+`toNat 10 "007" = some 7`, also false — the `↔` holds there only by both sides being
+false, and it fails for `" 7"`, where `readNumeral` rejects but `toNat` rejects too
+while `trimFor` *accepts*. The measured table is in the change's `design.md` D3; the
+`some`-form above is the true statement and the one this reader exists for. -/
+theorem readNumeral_spec {b : Nat} {ds : List UInt8} {n : Nat} :
+    readNumeral b ds = some n ↔ isNumeralSpelling b ds = true ∧ toNat b ds = some n := by
+  unfold readNumeral
+  by_cases h : isNumeralSpelling b ds = true
+  · rw [ite_eq_left h]
+    -- the reader at the spelling's own count: the count half is `rfl`-true
+    rw [readNumeralDigits_spec]
+    constructor
+    · rintro ⟨-, -, htn⟩; exact ⟨h, htn⟩
+    · rintro ⟨-, htn⟩
+      refine ⟨?_, Nat.le_refl _, htn⟩
+      -- a strict spelling is non-empty: `trimFor b [] = none`, so `[]` is not reduced
+      rintro rfl
+      have hred : isReduced b ([] : List UInt8) = true := isDigitsOnly_implies_isCanonical h
+      rw [isCanonical_iff] at hred
+      have hnil : trimFor b ([] : List UInt8) = none := by
+        show (let t := strip b ([] : List UInt8)
+          if t = [] then (if isZeroSpelling b [] then some (ofNat b 0) else none)
+          else if isDigits b t then some t else none) = none
+        rw [isZeroSpelling_nil]
+        rfl
+      rw [hnil] at hred
+      exact absurd hred (by simp)
+  · rw [ite_eq_right h]
+    constructor
+    · intro hp; exact absurd hp (by simp)
+    · rintro ⟨h', _⟩; exact absurd h' h
+
+/-- **`"007"` is a spelling that *reaches* the canonical form, not one that is it.**
+
+Three separate facts, because each is a different one and conflating them is what the
+plan originally did:
+
+1. the strict reader **rejects** it (`readNumeral 10 "007" = none`);
+2. the lax fold still reads it (`toNat 10 "007" = some 7`) — the reader is strict, the
+   fold is lax;
+3. the quotient's canonicality predicate says it is **not** canonical
+   (`isReduced 10 "007" = false`), because `trimFor 10 "007" = some [0x37]`, i.e.
+   `"007"` collapses **to** `[0x37]` rather than being a fixed point.
+
+Fact 3 is the one the plan mis-stated: `design.md` D3's parenthetical called `"007"`
+"canonical under `trimFor`", and §4.2 listed `isReduced 10 "007" = true`. Both are
+false of `isReduced`'s own definition (`trimFor b ds = some ds`), which is also what
+the live spec says — its "Three spellings are one value" scenario names `"007"` as one
+of the three *variations presented* whose canonical numeral is `"7"`. A canonical
+representative is a **fixed point**; a spelling that collapses into it is not.
+
+Byte vectors are `String.toList`-derived, never typed. -/
+theorem readNumeral_rejects_leading_zero :
+    readNumeral 10 [0x30, 0x30, 0x37] = none
+  ∧ toNat 10 [0x30, 0x30, 0x37] = some 7
+  ∧ isReduced 10 [0x30, 0x30, 0x37] = false := by
+  exact ⟨by decide, by decide, by decide⟩
+
+/-- And the reader accepts the canonical spelling the quotient's image holds — the
+fixed point `[0x37]`, which `isReduced` also holds true of. -/
+theorem readNumeral_accepts_canonical :
+    readNumeral 10 [0x37] = some 7 ∧ isReduced 10 [0x37] = true :=
+  ⟨(readNumeral_spec (ds := [0x37]) (b := 10)).2 ⟨by decide, by decide⟩, by decide⟩
+
+/-- The reader rejects a blank-led spelling, and the quotient's predicate also calls it
+non-canonical — `trimFor 10 " 7" = some [0x37]`, so `" 7"` is a variation, not a fixed
+point. This is the case the plan also mis-stated (§4.2 said `isReduced 10 " 7" =
+true`).
+
+**This is where the two predicates genuinely fork, and it is the fork D3's prose is
+right about:** `isNumeralSpelling` and `isReduced` both reject `" 7"`, but they reject it
+on *different grounds* — `isReduced` because it is not the fixed point,
+`isNumeralSpelling` because it also contains a blank. On `"007"` they agree for a single
+reason (neither is canonical). The predicates differ, and the reason they differ is
+visible on a spelling like `" 7"` only via which conjunct fails. -/
+theorem readNumeral_rejects_leading_blank :
+    readNumeral 10 [0x20, 0x37] = none
+  ∧ isReduced 10 [0x20, 0x37] = false
+  ∧ isNumeralSpelling 10 [0x20, 0x37] = false := by
+  exact ⟨by decide, by decide, by decide⟩
+
+/-- The reader rejects the empty input — which the lax fold does **not**, `toNat b []`
+being `some 0` as a by-product of its base case. The asymmetry is why this is its own
+law rather than a corollary. -/
+theorem readNumeral_rejects_nil : readNumeral 10 [] = none ∧ toNat 10 [] = some 0 := by
+  refine ⟨by decide, ?_⟩
+  decide
+
+
+/-! ## Deprecated names, kept as aliases (`UX-2`, task 5.2)
+
+Three names are `def` aliases rather than second theorems, so they cost the gate nothing
+beyond one mention each. **The reason they exist is that `basen` is consumed by rev**: a
+consumer pinning an old revision must not break on a bump, so a rename has to be
+additive.
+
+* `isCanonical` → `isReduced` — the old name read as "is this an acceptable numeral" and
+  meant "is this already the reduced form". `isCanonical 10 "007"` is **`false`**, which
+  is the opposite of what the name suggests, and two sessions stopped to re-litigate it.
+* `isDigitsOnly` → `isNumeralSpelling` — it is not "digits only"; a blank-free,
+  reduced spelling is exactly `isReduced`'s conjunct, and the name said `digits`.
+* `numeralText` → `readNumeral` — it is the reader, not the text.
+
+**Removal condition, stated rather than deferred.** Each alias is removed at the first
+`basen` revision that **no consumer pins** — i.e. once `lean-ip` and `lean-text`'s
+`flake.lock` entries name a revision at or after this change. Not "eventually", and not
+on a date: the condition is checkable (`git -C ../lean-ip log -1 -- flake.lock` and the
+`basen` rev it records) and the aliases are dead when it is met. -/
+
+/-- Deprecated alias of `isReduced`; see the removal condition in this section's header. -/
+def isCanonical (b : Nat) (ds : List UInt8) : Bool := isReduced b ds
+
+/-- Deprecated alias of `isNumeralSpelling`. -/
+def isDigitsOnly (b : Nat) (ds : List UInt8) : Bool := isNumeralSpelling b ds
+
+/-- Deprecated alias of `readNumeral`. -/
+def numeralText (b : Nat) (ds : List UInt8) : Option Nat := readNumeral b ds
+
+/-- The alias **is** the new predicate — stated as its own law so a consumer migrating
+off the old name has something to rewrite with. `[propext, Quot.sound]`-only — measured;
+an earlier draft of this line guessed `[propext]` from the `rfl` body, which is the
+third such guess in this change and the reason the arm exists. -/
+theorem isCanonical_eq_isReduced (b : Nat) (ds : List UInt8) :
+    isCanonical b ds = isReduced b ds :=
+  rfl
+
+/-- `isDigitsOnly` is `isNumeralSpelling`. -/
+theorem isDigitsOnly_eq_isNumeralSpelling (b : Nat) (ds : List UInt8) :
+    isDigitsOnly b ds = isNumeralSpelling b ds :=
+  rfl
+
+/-- `numeralText` is `readNumeral`. -/
+theorem numeralText_eq_readNumeral (b : Nat) (ds : List UInt8) :
+    numeralText b ds = readNumeral b ds :=
+  rfl
 
 end BaseN.RadixCodec

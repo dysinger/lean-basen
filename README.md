@@ -36,7 +36,7 @@ digits). Length, not digit spelling, is what distinguishes their inputs: `[0x05]
 
 **The package also carries a numeral layer**, which is `Nat`-valued and is why the
 earlier claim that "there is no `Nat`/`Int`-valued codec anywhere in this tree" was
-false of it (`UX-1`): `BaseN.Radix.toNat`/`ofNat`/`numeralText` (see **Numerals**
+false of it (`UX-1`): `BaseN.Radix.toNat`/`ofNat`/`readNumeral` (see **Numerals**
 below), `BaseN.RadixCodec.numeralIso : (b : Nat) → IsRadix b → Iso Nat (Normal
 (List UInt8) (normF b))`, and `BaseN.Varint.varintValue : List UInt8 → Option Nat`.
 The toolchain needs both because the `[D12]` failure `../fstar-codec` records — a
@@ -143,8 +143,8 @@ The seven block codecs above speak digits. A **numeral layer** beside them speak
 
 - `BaseN.Radix.toNat : Nat → List UInt8 → Option Nat` — the **lax positional fold**.
   It reads `"01"` as `1`, `"007"` as `7`, leading zeros and all.
-- `BaseN.RadixCodec.numeralText : Nat → List UInt8 → Option Nat` — the **strict
-  reader**. It _rejects_ a non-canonical spelling: `numeralText 10 "01" = none`.
+- `BaseN.RadixCodec.readNumeral : Nat → List UInt8 → Option Nat` — the **strict
+  reader**. It _rejects_ a non-canonical spelling: `readNumeral 10 "01" = none`.
 - `BaseN.Radix.ofNat : Nat → Nat → List UInt8` — the encoder, which emits the
   minimal-width numeral: `ofNat 10 1 = [49] = "1"`.
 - `BaseN.RadixCodec.numeralIso : (b : Nat) → IsRadix b → Iso Nat (Normal (List UInt8) (normF b))`
@@ -157,8 +157,8 @@ Measured (this tree):
 ```lean
 #eval BaseN.Radix.toNat 10 [0x30, 0x31]             -- some 1     ("01" reads as 1)
 #eval BaseN.Radix.ofNat 10 1                        -- [49]       ("1")
-#eval BaseN.RadixCodec.numeralText 10 [0x30, 0x31]  -- none       (the strict reader rejects "01")
-#eval BaseN.RadixCodec.numeralText 10 [0x31]        -- some 1
+#eval BaseN.RadixCodec.readNumeral 10 [0x30, 0x31]  -- none       (the strict reader rejects "01")
+#eval BaseN.RadixCodec.readNumeral 10 [0x31]        -- some 1
 ```
 
 - `BaseN.RadixCodec.readNumeralDigits : Nat → Nat → List UInt8 → Option Nat` — the
@@ -167,28 +167,28 @@ Measured (this tree):
 - `BaseN.RadixCodec.readNumeralNat : Nat → Nat → Nat → List UInt8 → Option (Fin (n+1))`
   — the same, with an **inclusive value bound** in the type (`dec-octet`'s `0..255`).
 
-**Why `numeralText` is not the reader a wire grammar wants.** Its canonicality rule is
+**Why `readNumeral` is not the reader a wire grammar wants.** Its canonicality rule is
 `dec-octet`'s — a _decimal_ convention — and it is imposed at every radix, so
-`numeralText 16 "0007" = none` rejects a legal IPv6 group (RFC 3986's `hexdig` has no
-leading-zero rule). `readNumeralDigits` is that reader, and `numeralText` is
+`readNumeral 16 "0007" = none` rejects a legal IPv6 group (RFC 3986's `hexdig` has no
+leading-zero rule). `readNumeralDigits` is that reader, and `readNumeral` is
 `readNumeralDigits` filtered by `isReduced`-strength canonicality. Measured:
 
 ```lean
 #eval BaseN.RadixCodec.readNumeralDigits 16 4 [0x30,0x30,0x30,0x37]  -- some 7    (hexdig accepts "0007")
-#eval BaseN.RadixCodec.numeralText 16 [0x30,0x30,0x30,0x37]         -- none      (the strict reader does not)
+#eval BaseN.RadixCodec.readNumeral 16 [0x30,0x30,0x30,0x37]         -- none      (the strict reader does not)
 #eval BaseN.RadixCodec.readNumeralDigits 10 3 [0x32,0x35,0x36]      -- some 256  (no value bound)
 #eval BaseN.RadixCodec.readNumeralNat 10 3 255 [0x32,0x35,0x36]     -- none      (bound: 256 > 255)
 #eval BaseN.RadixCodec.readNumeralNat 10 3 255 [0x30,0x31,0x30]     -- some 10   ("010" is a legal dec-octet)
 ```
 
 **Where these live, and why there** (recorded at task 4.1 of
-`codec-consumer-surface`): `RadixCodec.lean`, beside `numeralText`, not a new
+`codec-consumer-surface`): `RadixCodec.lean`, beside `readNumeral`, not a new
 `BaseN/Numeral/Reader.lean`. The reader is made of that file's vocabulary (`digitVal`,
 `toNat`, the canonicality predicates and their laws), and a new module would split
-`numeralText` from the reader that subsumes it while duplicating its imports.
+`readNumeral` from the reader that subsumes it while duplicating its imports.
 
 **The fork, and why it exists.** `toNat` is the fold every positional base gets for
-free, and it accepts `"01"`. `numeralText` is the reader a text format should call
+free, and it accepts `"01"`. `readNumeral` is the reader a text format should call
 when it must be strict, and it accepts exactly `ofNat`'s image. If you need a total
 `Nat` codec, take `numeralIso` — it is an `Iso` only because its domain is the
 `Normal` quotient; a `Nat` codec over raw `List UInt8` is **false**, not merely
@@ -200,10 +200,10 @@ A numeral leaf (`lean-ip`'s octet, `lean-text`'s code point) is an `Iso (List UI
 whose `apply` reads a strict numeral and whose `unapply` emits `ofNat`. Its `law` used to
 be ~20 hand-written lines; these two theorems close it by rewriting:
 
-- `BaseN.RadixCodec.isDigitsOnly_ofNat hr : isDigitsOnly b (ofNat b n) = true` — the
+- `BaseN.RadixCodec.isDigitsOnly_ofNat hr : isNumeralSpelling b (ofNat b n) = true` — the
   encoder's output is in the reader's domain.
 - `BaseN.RadixCodec.eq_ofNat_of_toNat hr hdig h : ds = ofNat b n` from
-  `isDigitsOnly b ds = true` and `toNat b ds = some n` — a strict spelling that converts
+  `isNumeralSpelling b ds = true` and `toNat b ds = some n` — a strict spelling that converts
   _is_ the encoder's output.
 
 Both are `[propext, Quot.sound]`-only and proved from the layer's own lemmas
@@ -211,24 +211,41 @@ Both are `[propext, Quot.sound]`-only and proved from the layer's own lemmas
 `scratch/s51-leaf.lean` is a worked hex-digit leaf whose whole `Iso.law` is two rewrites
 with these two names.
 
-### `isCanonical` means "already reduced", not "is the canonical form of"
+### `isReduced` means "already reduced", not "is the canonical form of"
 
-Two predicates name a spelling's status, and **`isCanonical` reads backwards from its
-name** (`UX-2`). It is `decide (trimFor b ds = some ds)` — "is this spelling already
-its own reduced form" — so:
+Two predicates name a spelling's status. `isReduced b ds` is
+`decide (trimFor b ds = some ds)` — "is this spelling already its own reduced form" —
+so a spelling that _collapses into_ the canonical form is **not** reduced:
 
 ```lean
-#eval BaseN.RadixCodec.trimFor 10 [0x30, 0x30, 0x37]      -- some [55]  ("007" -> "7")
-#eval BaseN.RadixCodec.isCanonical 10 [0x30, 0x30, 0x37]  -- false      ("007" is NOT reduced)
-#eval BaseN.RadixCodec.isCanonical 10 [0x37]              -- true       ("7" is)
-#eval BaseN.RadixCodec.isDigitsOnly 10 [0x30, 0x30, 0x37] -- false      (`isCanonical && no blank`)
+#eval BaseN.RadixCodec.trimFor 10 [0x30, 0x30, 0x37]           -- some [55]  ("007" -> "7")
+#eval BaseN.RadixCodec.isReduced 10 [0x30, 0x30, 0x37]         -- false      ("007" is NOT reduced)
+#eval BaseN.RadixCodec.isReduced 10 [0x37]                     -- true       ("7" is)
+#eval BaseN.RadixCodec.isNumeralSpelling 10 [0x30, 0x30, 0x37] -- false      (`isReduced && no blank`)
 ```
 
-So `isCanonical 10 "007"` is **`false`**, even though `"007"` denotes the canonical
-value `7`. That is a defensible definition (canonical = fixed point of the
-normaliser) and the inverse of the reading most consumers take. Use `numeralText` if
-what you want is "parse this strictly"; use `isCanonical` only to ask "is this string
-already reduced".
+So `isReduced 10 "007"` is **`false`**, even though `"007"` denotes the canonical value
+`7`. Use `readNumeral` if what you want is "parse this strictly"; use `isReduced` only to
+ask "is this string already reduced".
+
+### The three renames, and the aliases they left behind (`UX-2`)
+
+| old name       | new name                | why                                                                                                                                                                                 |
+| -------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isCanonical`  | **`isReduced`**         | it read as "is this an acceptable numeral" and meant "is this already reduced"; `isCanonical 10 "007" = false` is the opposite of the name. Two sessions stopped to re-litigate it. |
+| `isDigitsOnly` | **`isNumeralSpelling`** | it is not "digits only" — it is `isReduced` and blank-free                                                                                                                          |
+| `numeralText`  | **`readNumeral`**       | it is the reader, not the text                                                                                                                                                      |
+
+Each old name is kept as a **`def` alias**, not a second theorem, and each has a `rfl`
+law (`isCanonical_eq_isReduced`, `isDigitsOnly_eq_isNumeralSpelling`,
+`numeralText_eq_readNumeral`) so a consumer migrating off it has something to rewrite
+with. **The alias is what makes the rename safe**: `basen` is consumed by rev, so a
+consumer pinning an older revision must not break on a bump.
+
+**Removal condition, not "eventually":** each alias is removed at the first `basen`
+revision that **no consumer pins** — once `lean-ip` and `lean-text`'s `flake.lock` files
+name a `basen` rev at or after this change. That is checkable, and until it holds the
+aliases stay.
 
 ## Varint
 
