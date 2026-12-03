@@ -194,6 +194,23 @@ when it must be strict, and it accepts exactly `ofNat`'s image. If you need a to
 `Normal` quotient; a `Nat` codec over raw `List UInt8` is **false**, not merely
 unproved.
 
+### Writing a leaf `Iso`: the two theorems that close its `law`
+
+A numeral leaf (`lean-ip`'s octet, `lean-text`'s code point) is an `Iso (List UInt8) α`
+whose `apply` reads a strict numeral and whose `unapply` emits `ofNat`. Its `law` used to
+be ~20 hand-written lines; these two theorems close it by rewriting:
+
+- `BaseN.RadixCodec.isDigitsOnly_ofNat hr : isDigitsOnly b (ofNat b n) = true` — the
+  encoder's output is in the reader's domain.
+- `BaseN.RadixCodec.eq_ofNat_of_toNat hr hdig h : ds = ofNat b n` from
+  `isDigitsOnly b ds = true` and `toNat b ds = some n` — a strict spelling that converts
+  _is_ the encoder's output.
+
+Both are `[propext, Quot.sound]`-only and proved from the layer's own lemmas
+(`trimFor_ofNat`, `ofNat_isBlank_false`, `fixed_eq_ofNat`), not by unfolding `trimFor`.
+`scratch/s51-leaf.lean` is a worked hex-digit leaf whose whole `Iso.law` is two rewrites
+with these two names.
+
 ### `isCanonical` means "already reduced", not "is the canonical form of"
 
 Two predicates name a spelling's status, and **`isCanonical` reads backwards from its

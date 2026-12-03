@@ -42,12 +42,12 @@ So every number below is now checked against the environment by `headerNumbers`,
 three separate claims: the pin total, its `BaseN`/`Codec` split, and the footprint
 distribution's three-way split. If this paragraph drifts, the build names the figure.
 
-The file carries **712 pins**: **709** are `BaseN.*` laws and **3** are `Codec.*`
+The file carries **714 pins**: **711** are `BaseN.*` laws and **3** are `Codec.*`
 (`roundtrip`, `bidir`, `decode_spec`) — the *dependency's* laws, pinned for discipline
 and outside this repo's own universe. `publicTheorems` walks only `BaseN`, so the
-gate's own universe is **763 = 709 + 54 allowlisted**. The 706 `BaseN` pinned
-footprints are 568 `[propext, Quot.sound]`, 92 `[propext]`-only and 49 axiom-free
-(568 + 92 + 49 = 709), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
+gate's own universe is **765 = 711 + 54 allowlisted**. The 708 `BaseN` pinned
+footprints are 570 `[propext, Quot.sound]`, 92 `[propext]`-only and 49 axiom-free
+(570 + 92 + 49 = 711), and all 3 `Codec.*` pins are `[propext, Quot.sound]`.
 `Classical.choice` appears nowhere. (`gatedNames` entries that report no axioms are
 **not** the same count as "axiom-free blocks" — a `gatedNames` entry can carry several
 blocks, and an allowlisted name carries none — so "axiom-free blocks" and "axiom-free
@@ -63,8 +63,8 @@ coverage is not §3.5 coverage** — the gate says a law's *logic* is clean; tha
 *behaviour* is canonical is what §4's theorems now pin, and before §4 three of the
 four non-canonical tail shapes had neither.
 
-Adding a law therefore means adding its gate. It is **716** `#print axioms` blocks
-today against **709** `gatedNames` entries, and the **seven** extras decompose by
+Adding a law therefore means adding its gate. It is **718** `#print axioms` blocks
+today against **711** `gatedNames` entries, and the **seven** extras decompose by
 cause: **3** are the `Codec.*` laws, which are outside this gate's namespace, and
 **4** are the compiler-emitted `eq_def` theorems for `digitTail`, `isDigits`, `strip`
 and `varintPass`, which need a block for the *footprint* **and** an allowlist entry
@@ -1621,12 +1621,12 @@ the `BaseN` namespace:
 
 | side | count |
 | --- | --- |
-| public theorems in the `BaseN` namespace | **763** |
-| pinned by a `#guard_msgs` above (`gatedNames`) | **709** |
+| public theorems in the `BaseN` namespace | **765** |
+| pinned by a `#guard_msgs` above (`gatedNames`) | **711** |
 | allowlisted (`generatedAuxAllowlist`) | **54** |
 | un-gated and unlisted | **0** |
 
-763 = 709 + 54, with no third route. Of the 54 allowlisted, **43** are the ones the
+765 = 711 + 54, with no third route. Of the 54 allowlisted, **43** are the ones the
 suffix classifier drops (`*.inj` ×10, `*.injEq` ×10, `*.sizeOf_spec` ×12, `*.eq_def`
 ×11) and **11** are the hand-reviewed ones that the classifier does *not* match
 (`brecOn.eq` ×2, `*.go` ×6, `Run.step`, `RunThenTail.step`, `RunThenTail.htail`) — the
@@ -2997,6 +2997,12 @@ section grows in even steps. The base-2 pair below is the template. -/
 /-- info: 'BaseN.RadixCodec.numeralText_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms BaseN.RadixCodec.numeralText_spec
+/-- info: 'BaseN.RadixCodec.isDigitsOnly_ofNat' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.isDigitsOnly_ofNat
+/-- info: 'BaseN.RadixCodec.eq_ofNat_of_toNat' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms BaseN.RadixCodec.eq_ofNat_of_toNat
 /-- info: 'BaseN.RadixCodec.readNumeralDigits_spec' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms BaseN.RadixCodec.readNumeralDigits_spec
@@ -3862,6 +3868,8 @@ def gatedNames : List Lean.Name := [
   `BaseN.RadixCodec.isDigitsOnly_implies_isCanonical,
   `BaseN.RadixCodec.trimFor_isCanonical,
   `BaseN.RadixCodec.numeralText_spec,
+  `BaseN.RadixCodec.isDigitsOnly_ofNat,
+  `BaseN.RadixCodec.eq_ofNat_of_toNat,
   `BaseN.RadixCodec.readNumeralDigits_spec,
   `BaseN.RadixCodec.readNumeralNat_spec,
   `BaseN.RadixCodec.numeralText_rejects_leading_zero,
@@ -4117,8 +4125,8 @@ run_cmd do
   let gated := BaseNAxioms.gatedNames.length
   let allow := BaseNAxioms.generatedAuxAllowlist.size
   -- Keep these in lockstep with the "universe, as measured" table above.
-  let expectedPub := 763
-  let expectedGated := 709
+  let expectedPub := 765
+  let expectedGated := 711
   let expectedAllow := 54
   let mut bad : Array String := #[]
   if pub.size != expectedPub then
@@ -4217,10 +4225,10 @@ run_cmd do
   -- The sentence names two counts and states a relation; asserting only the sum
   -- leaves both free to drift together while the prose goes stale, which is exactly
   -- what happened (`440 against 437` vs a truth of `443 / 440`).
-  let statedPrintBlockCount := 716
-  let statedGatedNamesCount := 709
+  let statedPrintBlockCount := 718
+  let statedGatedNamesCount := 711
   -- **The prose's two figures and their `seven`-extras decomposition are one claim**
-  -- (`docs-truth-closure` §3.1). The header says "714 blocks against 707 `gatedNames`,
+  -- (`docs-truth-closure` §3.1). The header says "718 blocks against 711 `gatedNames`,
   -- and the seven extras decompose: 3 `Codec.*` outside this namespace + 4 compiler
   -- `eq_def` blocks". A sentence whose difference is self-consistent reads as measured,
   -- which is why it said `698` against `691` for six landings while both absolutes were
@@ -4263,7 +4271,7 @@ run_cmd do
   -- The `Codec.*` pins are inside `distPS` because `collectAxioms` is what counts
   -- them; `gatedNames` does not contain them, so no subtraction is needed — this is
   -- measured, not assumed: a mismatch below prints all four.
-  let statedDistPS := 568
+  let statedDistPS := 570
   let statedDistP := 92
   let statedDistZ := 49
   if distPS != statedDistPS then

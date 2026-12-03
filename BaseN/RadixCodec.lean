@@ -2489,4 +2489,46 @@ theorem readNumeralNat_spec {b hi n : Nat} {ds : List UInt8} {v : Nat} (hv : v �
     · exact (readNumeralDigits_spec).2 ⟨hnil, hlen, htn⟩
     · rw [dite_eq_left hv]
 
+/-! ## The two leaf-law theorems (`UX-4`)
+
+A consumer writing a numeral `Iso` (`lean-ip`'s octet, `lean-text`'s code point) needs
+two facts the layer had every ingredient for and never stated. Both are here, and both
+are proved from what the layer already proves rather than by unfolding `trimFor`.
+
+* `isDigitsOnly_ofNat b (ofNat b n)` — the encoder's output is a strict numeral, so
+  `apply` lands in `unapply`'s domain;
+* `eq_ofNat_of_toNat` — a strict spelling that converts to `n` **is** `ofNat b n`, so
+  the two directions of a leaf's law meet.
+
+Together they are what makes the leaf's `Iso.law` a rewriting exercise: `apply`'s route
+gives the first, `apply … = some x`'s inverse route gives the second. -/
+
+/-- **`ofNat`'s output is a strict numeral** — canonical and blank-free, at every
+radix. `[propext, Quot.sound]`-only.
+
+Composed from the layers that already prove the halves: `trimFor_ofNat` (the encoder's
+output is a fixed point) and `ofNat_isBlank_false` (no byte of it is a blank). The
+`List.any`-based form of the blank test is what keeps this choice-free — the `∃`-form
+would need `Classical.choice` to negate, the same reason `isDigitsOnly` is defined with
+`List.any`. -/
+theorem isDigitsOnly_ofNat {b n : Nat} (hr : IsRadix b) :
+    isDigitsOnly b (ofNat b n) = true := by
+  rw [isDigitsOnly_iff, isCanonical_iff]
+  refine ⟨trimFor_ofNat hr, ?_⟩
+  rw [List.any_eq_false]
+  intro x hx
+  rw [ofNat_isBlank_false hr x hx]
+  simp
+
+/-- **A strict spelling that converts to `n` is `ofNat b n`.** This is the second
+direction of a leaf's law: `apply ds = some x` gives `toNat b ds = some x`, and a
+digits-only `ds` is canonical, so this theorem pins `ds` to the encoder's output.
+`[propext, Quot.sound]`-only.
+
+Restated from `fixed_eq_ofNat` at the predicate a consumer uses, so a leaf cites *this*
+rather than reaching into `trimFor`'s internals. -/
+theorem eq_ofNat_of_toNat {b : Nat} (hr : IsRadix b) {ds : List UInt8} {n : Nat}
+    (hdig : isDigitsOnly b ds = true) (h : toNat b ds = some n) : ds = ofNat b n :=
+  fixed_eq_ofNat hr (isCanonical_iff.1 (isDigitsOnly_implies_isCanonical hdig)) h
+
 end BaseN.RadixCodec
