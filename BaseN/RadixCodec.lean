@@ -49,8 +49,8 @@ empty sequence is a numeral, and `trimFor` rejects it.
 ## Shape
 
 `trimFor` follows `Codec.Normalizer`'s pattern — one total map, proved idempotent on
-its image, feeding `Codec.fill` — which is the shape `basen-uppercase-prepass`'s
-`upperNormalizer` uses for case folding. The two differ only in *what they absorb*,
+its image, feeding `Codec.fill` — which is the shape `upperNormalizer` uses for
+case folding (`codec-consumer-surface` §6.1 moved that instance into `codec`). The two differ only in *what they absorb*,
 which is precisely the variation `Codec.Normal` exists to abstract over; that is why
 this is one mechanism and not a second one.
 

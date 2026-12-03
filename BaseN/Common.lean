@@ -779,70 +779,48 @@ theorem count_satisfy_encode_ne_none (p : UInt8 → Bool) :
         (encode_satisfy_ne_none p d hd)
         (count_satisfy_encode_ne_none p rest hrest)
 
-/-! ## The case pre-pass (`basen-uppercase-prepass`)
+/-! ## The case pre-pass — **moved to `codec`, re-exported here**
 
-**One operation, two bases.** Base 16 and base 32 both want a decoder that accepts
-lowercase input, and in both the lowercase letters carry **no** information: `a`–`f`
-are lax spellings of `A`–`F`, and `b32ToVal` has no branch at all for `97`–`122`. So
-the operation is "uppercase the bytes, then run the existing strict decoder" — a total
-idempotent pre-pass, which is exactly what `Codec/Normal.lean`'s `Normalizer` models.
+**These names live in `Codec.Normal`** as of `codec-consumer-surface` §6.1, and what
+follows is a re-export rather than a definition. Every reference in this package
+(`BaseN.Base16`'s decoder and its six laws, `BaseN.Base32`'s, `Common.upperNormalizer`)
+resolves unchanged, because `BaseN` already imports `Codec`.
 
-Base 64 is **excluded**, and that is measured rather than judged: its alphabet uses all
-64 symbols including 26 lowercase letters, so case is *data*. `TWFu` decodes to
-`[77, 97, 110]` ("Man") while `twfu` decodes to `[183, 7, 238]` — a different, equally
-valid value. Uppercasing a base64 payload is silent corruption, not normalisation.
+**Why the move, and why it is not a reversal of `basen-uppercase-prepass`.**
+That change's D1 put this fold in `basen` with the explicit rider _"Revisit when a
+second one appears"_ — the abstraction was not to be promoted on one instance.
+`UX-9` is that second instance: a hex group **inside a mixed grammar** is a
+case-insensitive **field**, and `Codec.decodeNormal` normalises a whole `S`, so the
+field case needs a byte map at a field's own type. A consumer of `codec` cannot reach
+a `basen`-internal function, so the fold had to move for the second use to be
+expressible at all. The decision to **not** promote on one instance stands; it was
+scheduled for exactly this trigger and this is it. (`lean-codec`'s
+`openspec/changes/codec-consumer-surface/design.md` D7 has the measurement.)
 
-The pre-pass lives here, in `basen`, rather than in `codec`: it is a **concrete alphabet
-operation**, and `codec` ships no concrete format by design (`[S3]`). What `codec`
-supplies is the *mechanism* — `Normalizer`/`decodeNormal` — which these instances use
-rather than re-derive. -/
+**The `[S3]` tension D1 leaned on is answered rather than dodged.** `codec` ships no
+concrete *format*; `upperByte` is a **byte map**, and it knows nothing about base 16,
+32 or 64 — only that `a`–`z` fold to `A`–`Z`. `Codec/Normal.lean`'s own header records
+that distinction, and `Normal.lean` is where the quotient layer that uses it lives.
 
-/-- `upperByte c` — the byte for `a`–`z` moved to `A`–`Z`; every other byte fixed. -/
-def upperByte (c : UInt8) : UInt8 :=
-  if 97 ≤ c.toNat ∧ c.toNat ≤ 122 then UInt8.ofNat (c.toNat - 32) else c
+**What did not move, because it is `basen`'s judgement and not `codec`'s fact:**
+base 64 is **excluded** from this pre-pass, and that is measured rather than judged —
+its alphabet uses all 64 symbols including 26 lowercase letters, so case is *data*.
+`TWFu` decodes to `[77, 97, 110]` ("Man") while `twfu` decodes to `[183, 7, 238]` — a
+different, equally valid value. Uppercasing a base64 payload is silent corruption, not
+normalisation. `codec` cannot exclude an alphabet it does not know about; each base here
+excludes itself, and `BaseN.Base64` has no pre-pass at all.
+-/
 
-/-- The pre-pass lifted pointwise over a byte string. -/
-def upperBytes {n : Nat} (s : Codec.Bytes n) : Codec.Bytes n := fun i => upperByte (s i)
+export Codec (upperByte upperBytes upperByte_eq_self_of_not_lower upperByte_toNat
+  upperByte_lower upperByte_idem upperBytes_idem upperNormalizer)
 
-/-- On a byte that is **not** a lowercase letter, `upperByte` is the identity. Stated
-as its own equation so callers never unfold `upperByte` at a `Bool`-valued `if`. -/
-theorem upperByte_eq_self_of_not_lower (c : UInt8)
-    (h : ¬ (97 ≤ c.toNat ∧ c.toNat ≤ 122)) : upperByte c = c := by
-  unfold upperByte
-  rw [ite_eq_right h]
-
-theorem upperByte_toNat (c : UInt8) :
-    (upperByte c).toNat =
-      (if 97 ≤ c.toNat ∧ c.toNat ≤ 122 then c.toNat - 32 else c.toNat) := by
-  unfold upperByte
-  by_cases h : 97 ≤ c.toNat ∧ c.toNat ≤ 122
-  · have hlt : c.toNat - 32 < 256 := by omega
-    rw [ite_eq_left h, ite_eq_left h, UInt8.toNat_ofNat', Nat.mod_eq_of_lt hlt]
-  · rw [ite_eq_right h]
-    rw [ite_eq_right h]
-
-/-- A lowercase byte is moved into the uppercase range. -/
-theorem upperByte_lower (c : UInt8) (h : 97 ≤ c.toNat ∧ c.toNat ≤ 122) :
-    (upperByte c).toNat = c.toNat - 32 := by
-  rw [upperByte_toNat, ite_eq_left h]
-
-/-- **The pre-pass is idempotent.** Uppercasing an already-uppercased byte is the
-identity, so `upperBytes` is a normaliser in `codec`'s sense and may be used with
-`decodeNormal`. -/
-theorem upperByte_idem (c : UInt8) : upperByte (upperByte c) = upperByte c := by
-  by_cases h : 97 ≤ c.toNat ∧ c.toNat ≤ 122
-  · have hv := upperByte_lower c h
-    exact upperByte_eq_self_of_not_lower (upperByte c) (by rw [hv]; omega)
-  · exact congrArg upperByte (upperByte_eq_self_of_not_lower c h)
-
-/-- `upperBytes` is idempotent, pointwise. -/
-theorem upperBytes_idem {n : Nat} (s : Codec.Bytes n) :
-    upperBytes (upperBytes s) = upperBytes s := by
-  funext i
-  exact upperByte_idem (s i)
-
-/-- The `Normalizer` instance the decoders use: the pre-pass, with its idempotence. -/
-theorem upperNormalizer {n : Nat} : Codec.Normalizer (Codec.Bytes n) upperBytes where
-  idem := upperBytes_idem
+/-- `BaseN.Common.upperNormalizer` at the `BaseN` name, so a `basen` caller that wrote the
+qualified name before the move keeps a name it can cite and a law that names it. The
+`rfl` law is what `basen`'s definition-coverage arm requires of an alias: a public `def`
+no theorem mentions is a build failure (the same arm `codec-consumer-surface` §5.2 hit
+with three numeral aliases). It is **definitionally** `Codec.upperNormalizer`, so this
+states a fact rather than adding a hypothesis. -/
+theorem upperNormalizer_eq_codec {n : Nat} :
+    (upperNormalizer (n := n)) = Codec.upperNormalizer (n := n) := rfl
 
 end BaseN.Common

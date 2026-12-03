@@ -25,7 +25,8 @@ that rejects `6f` conforms. (`codec` corrected this same misquote in
 outlived its own justification.)
 
 The convenience is provided anyway, by **one** shared pre-pass
-(`BaseN.Common.upperBytes`, a `Codec.Normalizer`) composed outside the strict
+(`Codec.upperBytes`, a `Codec.Normalizer`, re-exported here as
+`BaseN.Common.upperBytes` by `codec-consumer-surface` §6.1) composed outside the strict
 decoder — see `decodeHexFold` below. It is a ~10-line instance, not a tier.
 **Encoding stays canonical (uppercase only).**
 

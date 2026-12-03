@@ -3995,7 +3995,8 @@ theorem decodeFullB32_reject_arity {n : Nat} (s : Bytes n) (hmod : n % 8 ≠ 0) 
 same reason it is in base 16: `b32ToVal` has no branch for `97`–`122` at all, so
 `"my======"` is rejected today while `"MY======"` decodes to `[102]`. The lowercase
 letters are lax spellings carrying no value, which is exactly the class
-`BaseN.Common.upperBytes` exists for.
+`Codec.upperBytes` exists for (re-exported here as `BaseN.Common.upperBytes`;
+`codec-consumer-surface` §6.1 moved it into `codec` and this package re-exports it).
 
 This is **purely additive**: the strict `decodeFullB32` is untouched and still rejects
 lowercase (`strict_rejects_lowercase` below pins that, so the widening cannot have
