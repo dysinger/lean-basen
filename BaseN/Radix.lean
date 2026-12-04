@@ -685,6 +685,37 @@ theorem natDigits_lt {radix : Nat} (hr : IsRadix radix) (m : Nat) :
         subst hd
         exact Nat.mod_lt _ (by have := isRadix_ge2 hr; omega)
 
+/-- **A numeral below `radix ^ k` has at most `k` digits.**
+
+This is the bound every consumer of a width-limited numeral needs — a `dec-octet` field's
+`1..3` digits, a `\uXXXX` field's four, a `Fin 256` value's three — and until it existed
+each consumer re-proved it inline. Measured on the rewritten IPv4 octet probe
+(`../lean-basen/scratch/probe08-octet-rw.lean`), where the same induction cost ~18 glue
+lines that this theorem removes.
+
+The `k` must stay a *variable*: the induction's hypothesis needs the bound to shrink with
+the quotient, so a decimal-only statement at `k = 3` would not induct. -/
+theorem natDigits_length_le {radix : Nat} (hr : IsRadix radix) :
+    ∀ (k m : Nat), m < radix ^ k → (natDigits radix m).length ≤ k := by
+  intro k
+  induction k with
+  | zero =>
+    intro m hm
+    rw [Nat.pow_zero] at hm
+    rw [Nat.lt_one_iff.mp hm, natDigits]
+    simp
+  | succ k ih =>
+    intro m hm
+    by_cases hm0 : m = 0
+    · subst hm0; rw [natDigits]; simp
+    · have hq : m / radix < radix ^ k := by
+        have hpow : radix ^ (k + 1) = radix ^ k * radix := Nat.pow_succ radix k
+        rw [hpow] at hm
+        exact (Nat.div_lt_iff_lt_mul (by have := isRadix_ge2 hr; omega)).2 hm
+      rw [natDigits_eq hr m hm0, List.length_append, List.length_singleton]
+      have := ih (m / radix) hq
+      omega
+
 /-- `natDigits` is empty exactly at zero. -/
 theorem natDigits_eq_nil {radix : Nat} (hr : IsRadix radix) (m : Nat) :
     natDigits radix m = [] ↔ m = 0 := by
